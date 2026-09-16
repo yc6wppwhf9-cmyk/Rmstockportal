@@ -2,9 +2,14 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "RM Stock Portal",
+  title: "High Spirit · RM Stock Portal",
   description:
     "Browse raw-material stock by Thaily and capture a photo for every serial number.",
+  icons: {
+    icon: "/logo.png",
+    shortcut: "/logo.png",
+    apple: "/logo.png",
+  },
 };
 
 export const viewport: Viewport = {

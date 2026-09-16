@@ -570,10 +570,10 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
       <header>
         <div className="head-inner">
           <div className="brand">
-            <div className="mark"><Cam w={19} /></div>
+            <img src="/logo.png" alt="High Spirit Logo" className="brand-logo" />
             <div className="title-wrap">
               <h1>RM Stock Portal</h1>
-              <p>{activeDept} · photograph each design</p>
+              <p>High Spirit · {activeDept}</p>
             </div>
           </div>
           <div className="head-right">
