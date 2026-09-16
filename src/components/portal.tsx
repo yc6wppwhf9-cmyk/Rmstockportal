@@ -8,20 +8,20 @@ import { fetchAllItems } from "@/lib/fetch-items";
 import { CameraModal } from "./camera";
 
 const keyOf = (d: string, t: string, s: number) => `${d}::${t}::${s}`;
-const groupLabel = (_dept: string, t: string) =>
-  /^\d+$/.test(t) ? `Thaily ${t}` : t;
+const groupLabel = (_dept: string, t: string | null | undefined) =>
+  t ? (/^\d+$/.test(String(t)) ? `Thaily ${t}` : String(t)) : "";
 
 /** Client-safe Cloudinary URL (reads only the public cloud name). */
 const CLOUD = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
 function cloudUrl(publicId: string | null | undefined): string | null {
   if (!publicId || !CLOUD) return null;
-  const enc = publicId.split("/").map(encodeURIComponent).join("/");
+  const enc = String(publicId).split("/").map(encodeURIComponent).join("/");
   return `https://res.cloudinary.com/${CLOUD}/image/upload/f_auto,q_auto/${enc}`;
 }
 const toView = (row: RmItem): RmItemView => ({ ...row, photoUrl: cloudUrl(row.photo_path) });
 
 function getInvCode(i: RmItem): string | null {
-  if (!i.extra) return null;
+  if (!i.extra || typeof i.extra !== "object") return null;
   for (const [k, v] of Object.entries(i.extra)) {
     if (/^(inv|invoice|lot)\b/i.test(k) && v) return String(v);
   }
@@ -67,22 +67,22 @@ function downscale(file: Blob, maxDim = 1100, quality = 0.75): Promise<Blob> {
 type Target = { department: string; thaily: string; sr: number };
 
 export function Portal({ items: initial }: { items: RmItemView[] }) {
-  const [items, setItems] = useState<RmItemView[]>(initial);
+  const [items, setItems] = useState<RmItemView[]>(initial ?? []);
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   const departments = useMemo(
-    () => [...new Set(initial.map((i) => i.department))].sort((a, b) => a.localeCompare(b)),
+    () => [...new Set((initial ?? []).map((i) => i.department).filter(Boolean))].sort((a, b) => (a || "").localeCompare(b || "")),
     [initial]
   );
   const [activeDept, setActiveDept] = useState<string>(departments[0] ?? "Digital Print");
 
   const thailysFor = useCallback(
     (dept: string) =>
-      [...new Set(items.filter((i) => i.department === dept).map((i) => i.thaily))]
-        .sort((a, b) => (Number(a) - Number(b)) || a.localeCompare(b)),
+      [...new Set((items ?? []).filter((i) => i.department === dept).map((i) => i.thaily).filter(Boolean))]
+        .sort((a, b) => (Number(a) - Number(b)) || (a || "").localeCompare(b || "")),
     [items]
   );
-  const [activeTab, setActiveTab] = useState<string>(thailysFor(departments[0] ?? "")[0] ?? "");
+  const [activeTab, setActiveTab] = useState<string>(thailysFor(departments[0] ?? "")[0] ?? "All");
 
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "todo" | "done">("all");
@@ -187,11 +187,11 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
   // Colour codes present in the active department (for the colour filter).
   const availColours = useMemo(() => {
     const s = new Set<string>();
-    for (const i of items) {
+    for (const i of items ?? []) {
       if (i.department !== activeDept) continue;
-      (i.colour ?? "").split(/[-/]/).map((x) => x.trim()).filter(Boolean).forEach((c) => s.add(c));
+      String(i.colour ?? "").split(/[-/]/).map((x) => x.trim()).filter(Boolean).forEach((c) => s.add(c));
     }
-    return [...s].sort((a, b) => a.localeCompare(b));
+    return [...s].sort((a, b) => (a || "").localeCompare(b || ""));
   }, [items, activeDept]);
 
   // Extra fields present in the active department (Gender, Brand, Godown, …),
@@ -199,16 +199,16 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
   // to pick from.
   const availExtra = useMemo(() => {
     const m: Record<string, Set<string>> = {};
-    for (const i of items) {
-      if (i.department !== activeDept) continue;
-      for (const [k, v] of Object.entries(i.extra ?? {})) {
+    for (const i of items ?? []) {
+      if (i.department !== activeDept || !i.extra || typeof i.extra !== "object") continue;
+      for (const [k, v] of Object.entries(i.extra)) {
         if (v == null || v === "" || k === "INV") continue;
         (m[k] ??= new Set()).add(String(v));
       }
     }
     const out: Record<string, string[]> = {};
     for (const [k, set] of Object.entries(m)) {
-      if (set.size >= 2 && set.size <= 50) out[k] = [...set].sort((a, b) => a.localeCompare(b));
+      if (set.size >= 2 && set.size <= 50) out[k] = [...set].sort((a, b) => (a || "").localeCompare(b || ""));
     }
     return out;
   }, [items, activeDept]);
@@ -938,7 +938,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
                   <div className="full">
                     <span className="dk">Colour</span>
                     <span className="lb-chips">
-                      {lbItem.colour.split(/[-/]/).map((c) => c.trim()).filter(Boolean)
+                      {String(lbItem.colour).split(/[-/]/).map((c) => c.trim()).filter(Boolean)
                         .map((c, idx) => <span className="chip" key={idx}>{c}</span>)}
                     </span>
                   </div>
