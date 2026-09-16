@@ -153,6 +153,7 @@ function ImportPanel({ departments }: { departments: string[] }) {
   const router = useRouter();
   const [dept, setDept] = useState<string>(departments[0] ?? "");
   const [mode, setMode] = useState<string>("append");
+  const [uploadPhotos, setUploadPhotos] = useState(true);
   const [pending, setPending] = useState(false);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [state, setState] = useState<ImportState>(null);
@@ -196,44 +197,46 @@ function ImportPanel({ departments }: { departments: string[] }) {
         return;
       }
 
-      setProgressMsg("Checking for embedded photos in Excel...");
       let photosCount = 0;
-      try {
-        const extractedImages = await extractExcelImagesClient(arrayBuffer, dept, saveRes.srOffsets);
-        if (extractedImages.length > 0) {
-          const totalPhotos = extractedImages.length;
-          const CONCURRENCY = 4;
-          let donePhotos = 0;
+      if (uploadPhotos) {
+        setProgressMsg("Checking for embedded photos in Excel...");
+        try {
+          const extractedImages = await extractExcelImagesClient(arrayBuffer, dept, saveRes.srOffsets);
+          if (extractedImages.length > 0) {
+            const totalPhotos = extractedImages.length;
+            const CONCURRENCY = 4;
+            let donePhotos = 0;
 
-          setProgressMsg(`Found ${totalPhotos} photo(s). Uploading photos: 0 / ${totalPhotos} (0%)...`);
+            setProgressMsg(`Found ${totalPhotos} photo(s). Uploading photos: 0 / ${totalPhotos} (0%)...`);
 
-          for (let i = 0; i < extractedImages.length; i += CONCURRENCY) {
-            const chunk = extractedImages.slice(i, i + CONCURRENCY);
-            await Promise.all(
-              chunk.map(async (img) => {
-                try {
-                  const pf = new FormData();
-                  pf.append("department", img.department);
-                  pf.append("thaily", img.thaily);
-                  pf.append("sr", String(img.sr));
-                  pf.append("photo", new File([img.blob], `photo.${img.extension}`, { type: img.blob.type }));
-                  const upRes = await uploadPhoto(pf);
-                  if (upRes.ok) {
-                    photosCount++;
+            for (let i = 0; i < extractedImages.length; i += CONCURRENCY) {
+              const chunk = extractedImages.slice(i, i + CONCURRENCY);
+              await Promise.all(
+                chunk.map(async (img) => {
+                  try {
+                    const pf = new FormData();
+                    pf.append("department", img.department);
+                    pf.append("thaily", img.thaily);
+                    pf.append("sr", String(img.sr));
+                    pf.append("photo", new File([img.blob], `photo.${img.extension}`, { type: img.blob.type }));
+                    const upRes = await uploadPhoto(pf);
+                    if (upRes.ok) {
+                      photosCount++;
+                    }
+                  } catch {
+                    /* continue on single photo error */
+                  } finally {
+                    donePhotos++;
+                    const pct = Math.round((donePhotos / totalPhotos) * 100);
+                    setProgressMsg(`Uploading photos: ${donePhotos} / ${totalPhotos} (${pct}%)...`);
                   }
-                } catch {
-                  /* continue on single photo error */
-                } finally {
-                  donePhotos++;
-                  const pct = Math.round((donePhotos / totalPhotos) * 100);
-                  setProgressMsg(`Uploading photos: ${donePhotos} / ${totalPhotos} (${pct}%)...`);
-                }
-              })
-            );
+                })
+              );
+            }
           }
+        } catch (err) {
+          console.error("Photo extraction error:", err);
         }
-      } catch (err) {
-        console.error("Photo extraction error:", err);
       }
 
       setPending(false);
@@ -299,6 +302,18 @@ function ImportPanel({ departments }: { departments: string[] }) {
           <p className="hint-note" style={{ marginTop: 4 }}>
             💡 Any images embedded inside the Excel rows will be automatically extracted, uploaded to Cloudinary, and linked to each product.
           </p>
+        </div>
+
+        <div className="fld full">
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, textTransform: "none", color: "var(--ink)", fontWeight: 500 }}>
+            <input
+              type="checkbox"
+              checked={uploadPhotos}
+              onChange={(e) => setUploadPhotos(e.target.checked)}
+              disabled={pending}
+            />
+            <span>Extract & upload photos from Excel (Uncheck if only updating stock/quantities)</span>
+          </label>
         </div>
       </div>
 
