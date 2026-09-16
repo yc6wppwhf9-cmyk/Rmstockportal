@@ -21,6 +21,62 @@ export async function unlock(_prev: UnlockState, formData: FormData): Promise<Un
   return { ok: true };
 }
 
+export type SaveRowsResult =
+  | { ok: true; imported: number; department: string; groups: string[]; srOffsets: Record<string, number> }
+  | { ok: false; error: string };
+
+export async function saveImportedRows(
+  department: string,
+  rows: ReturnType<typeof parseWorkbook>,
+  mode: string = "append"
+): Promise<SaveRowsResult> {
+  if (!(await isUnlocked())) return { ok: false, error: "Enter the passcode first." };
+  if (!department) return { ok: false, error: "Enter a department name." };
+  if (!rows || rows.length === 0) return { ok: false, error: "No rows to import." };
+
+  let supabase;
+  try { supabase = writeClient(); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
+
+  const srOffsets: Record<string, number> = {};
+
+  if (mode === "append") {
+    const distinctGroups = [...new Set(rows.map((r) => r.thaily))];
+    for (const g of distinctGroups) {
+      const { data: maxRow } = await supabase
+        .from("rm_item")
+        .select("sr")
+        .eq("department", department)
+        .eq("thaily", g)
+        .order("sr", { ascending: false })
+        .limit(1);
+      const maxSr = maxRow && maxRow[0]?.sr ? Number(maxRow[0].sr) : 0;
+      if (maxSr > 0) {
+        srOffsets[g] = maxSr;
+      }
+    }
+    if (Object.keys(srOffsets).length > 0) {
+      for (const r of rows) {
+        if (srOffsets[r.thaily]) {
+          r.sr += srOffsets[r.thaily];
+        }
+      }
+    }
+  }
+
+  // Upsert in batches of 200
+  for (let i = 0; i < rows.length; i += 200) {
+    const { error } = await supabase
+      .from("rm_item")
+      .upsert(rows.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
+    if (error) return { ok: false, error: error.message };
+  }
+
+  const groups = [...new Set(rows.map((r) => r.thaily))];
+  revalidatePath("/");
+  revalidatePath("/manage");
+  return { ok: true, imported: rows.length, department, groups, srOffsets };
+}
+
 export type ImportState =
   | { ok: true; imported: number; department: string; groups: string[]; photos?: number }
   | { ok: false; error: string }

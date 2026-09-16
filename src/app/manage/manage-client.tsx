@@ -2,10 +2,12 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { unlock, importWorkbook, addItem, type UnlockState, type ImportState } from "./actions";
+import { unlock, importWorkbook, addItem, saveImportedRows, type UnlockState, type ImportState } from "./actions";
 import { uploadPhoto } from "@/app/actions";
 import { CameraModal } from "@/components/camera";
 import { computePcs, isMeter, sizeProduct } from "@/lib/pcs";
+import { parseWorkbook } from "@/lib/parse-workbook";
+import { extractExcelImagesClient } from "@/lib/extract-images-client";
 
 /** Downscale an image before upload (bounds size for camera and gallery). */
 function downscale(file: Blob, maxDim = 1100, quality = 0.75): Promise<Blob> {
@@ -123,14 +125,116 @@ function DepartmentField({
 function ImportPanel({ departments }: { departments: string[] }) {
   const router = useRouter();
   const [dept, setDept] = useState<string>(departments[0] ?? "");
-  const [state, action, pending] = useActionState<ImportState, FormData>(importWorkbook, null);
+  const [mode, setMode] = useState<string>("append");
+  const [pending, setPending] = useState(false);
+  const [progressMsg, setProgressMsg] = useState<string | null>(null);
+  const [state, setState] = useState<ImportState>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (state && state.ok) { router.refresh(); formRef.current?.reset(); }
-  }, [state, router]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!dept) {
+      setState({ ok: false, error: "Enter or select a department name." });
+      return;
+    }
+    const file = fileInputRef.current?.files?.[0];
+    if (!file) {
+      setState({ ok: false, error: "Choose an .xlsx file." });
+      return;
+    }
+
+    setPending(true);
+    setState(null);
+    setProgressMsg("Reading Excel file...");
+
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+
+      setProgressMsg("Parsing spreadsheet data...");
+      const rows = parseWorkbook(arrayBuffer, dept);
+      if (!rows || rows.length === 0) {
+        setPending(false);
+        setProgressMsg(null);
+        setState({ ok: false, error: "No rows found. The sheet needs an 'SR No' column." });
+        return;
+      }
+
+      setProgressMsg(`Saving ${rows.length} row(s) to database...`);
+      const saveRes = await saveImportedRows(dept, rows, mode);
+      if (!saveRes.ok) {
+        setPending(false);
+        setProgressMsg(null);
+        setState({ ok: false, error: saveRes.error });
+        return;
+      }
+
+      setProgressMsg("Checking for embedded photos in Excel...");
+      let photosCount = 0;
+      try {
+        const extractedImages = await extractExcelImagesClient(arrayBuffer, dept, saveRes.srOffsets);
+        if (extractedImages.length > 0) {
+          const totalPhotos = extractedImages.length;
+          const CONCURRENCY = 4;
+          let donePhotos = 0;
+
+          setProgressMsg(`Found ${totalPhotos} photo(s). Uploading photos: 0 / ${totalPhotos} (0%)...`);
+
+          for (let i = 0; i < extractedImages.length; i += CONCURRENCY) {
+            const chunk = extractedImages.slice(i, i + CONCURRENCY);
+            await Promise.all(
+              chunk.map(async (img) => {
+                try {
+                  const pf = new FormData();
+                  pf.append("department", img.department);
+                  pf.append("thaily", img.thaily);
+                  pf.append("sr", String(img.sr));
+                  pf.append("photo", new File([img.blob], `photo.${img.extension}`, { type: img.blob.type }));
+                  const upRes = await uploadPhoto(pf);
+                  if (upRes.ok) {
+                    photosCount++;
+                  }
+                } catch {
+                  /* continue on single photo error */
+                } finally {
+                  donePhotos++;
+                  const pct = Math.round((donePhotos / totalPhotos) * 100);
+                  setProgressMsg(`Uploading photos: ${donePhotos} / ${totalPhotos} (${pct}%)...`);
+                }
+              })
+            );
+          }
+        }
+      } catch (err) {
+        console.error("Photo extraction error:", err);
+      }
+
+      setPending(false);
+      setProgressMsg(null);
+      setState({
+        ok: true,
+        imported: saveRes.imported,
+        department: saveRes.department,
+        groups: saveRes.groups,
+        photos: photosCount,
+      });
+
+      if (formRef.current) {
+        formRef.current.reset();
+      }
+      router.refresh();
+    } catch (err) {
+      setPending(false);
+      setProgressMsg(null);
+      setState({
+        ok: false,
+        error: err instanceof Error ? err.message : "Import failed. Please verify the file format.",
+      });
+    }
+  };
 
   return (
-    <form ref={formRef} action={action} className="panel">
+    <form ref={formRef} onSubmit={onSubmit} className="panel">
       <h2>Import an Excel sheet (with photos)</h2>
       <p className="sub">
         One workbook per department. Columns (SR No, Colour, Item Name, Stock, INV, etc.) and <strong>all embedded photos in the Excel rows are automatically extracted and uploaded</strong>. Each sheet becomes a group.
@@ -144,11 +248,23 @@ function ImportPanel({ departments }: { departments: string[] }) {
           <label>Import Mode</label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 4 }}>
             <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14 }}>
-              <input type="radio" name="mode" value="append" defaultChecked />
+              <input
+                type="radio"
+                name="mode"
+                value="append"
+                checked={mode === "append"}
+                onChange={() => setMode("append")}
+              />
               <span><strong>Append as new items</strong> (Auto-numbers SR after existing items so nothing is overwritten)</span>
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14 }}>
-              <input type="radio" name="mode" value="update" />
+              <input
+                type="radio"
+                name="mode"
+                value="update"
+                checked={mode === "update"}
+                onChange={() => setMode("update")}
+              />
               <span><strong>Update existing items</strong> (Overwrites matching SR numbers)</span>
             </label>
           </div>
@@ -158,13 +274,26 @@ function ImportPanel({ departments }: { departments: string[] }) {
           <label htmlFor="imp-file">Excel file (.xlsx with or without photos)</label>
           <div className="file-drop">
             Choose the workbook to import (.xlsx)
-            <input id="imp-file" name="file" type="file" accept=".xlsx,.xls" disabled={!dept} />
+            <input
+              id="imp-file"
+              ref={fileInputRef}
+              name="file"
+              type="file"
+              accept=".xlsx,.xls"
+              disabled={!dept || pending}
+            />
           </div>
           <p className="hint-note" style={{ marginTop: 4 }}>
             💡 Any images embedded inside the Excel rows will be automatically extracted, uploaded to Cloudinary, and linked to each product.
           </p>
         </div>
       </div>
+
+      {progressMsg && (
+        <div className="msg" style={{ background: "#eff6ff", color: "#1e40af", borderColor: "#bfdbfe" }}>
+          ⏳ {progressMsg}
+        </div>
+      )}
 
       {state && !state.ok && <div className="msg err">{state.error}</div>}
       {state && state.ok && (
@@ -176,7 +305,7 @@ function ImportPanel({ departments }: { departments: string[] }) {
       )}
 
       <button className="btn primary block" type="submit" disabled={!dept || pending}>
-        {pending ? "Importing…" : "Import sheet"}
+        {pending ? (progressMsg ?? "Importing…") : "Import sheet"}
       </button>
       {!dept && <p className="hint-note">Select or name a department to enable the file picker.</p>}
     </form>
