@@ -10,7 +10,8 @@ export default async function ManagePage() {
   const unlocked = await isUnlocked();
   const gated = manageConfigured();
 
-  let departments: string[] = [];
+  const DEFAULT_DEPTS = ["Digital Print", "Runner", "Labels"];
+  let departments: string[] = DEFAULT_DEPTS;
   if (configured && unlocked) {
     const supabase = readClient();
     const { data } = await supabase
@@ -18,7 +19,8 @@ export default async function ManagePage() {
       .select("department")
       .order("department", { ascending: true })
       .limit(5000);
-    departments = [...new Set((data ?? []).map((r: { department: string }) => r.department))];
+    const fromDb = (data ?? []).map((r: { department: string }) => r.department).filter(Boolean);
+    departments = [...new Set([...DEFAULT_DEPTS, ...fromDb])].sort((a, b) => a.localeCompare(b));
   }
 
   return (

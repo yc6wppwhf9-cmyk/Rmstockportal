@@ -8,8 +8,8 @@ import { fetchAllItems } from "@/lib/fetch-items";
 import { CameraModal } from "./camera";
 
 const keyOf = (d: string, t: string, s: number) => `${d}::${t}::${s}`;
-const groupLabel = (dept: string, t: string) =>
-  dept === "Digital Print" ? `Thaily ${t}` : t;
+const groupLabel = (_dept: string, t: string) =>
+  /^\d+$/.test(t) ? `Thaily ${t}` : t;
 
 /** Client-safe Cloudinary URL (reads only the public cloud name). */
 const CLOUD = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;

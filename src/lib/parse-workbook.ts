@@ -37,6 +37,7 @@ const MAP: Record<string, string[]> = {
   colour: ["colour", "color"],
   character: ["character(design)", "character", "design"],
   name: ["item name", "name", "article name"],
+  updatedInventory: ["updated qty", "updated stock", "new qty", "new stock", "revised qty", "revised stock", "update qty", "update stock"],
   inventory: ["stock (pcs)", "stock", "inventory", "qty", "quantity", "stock qty", "soh", "stock on hand"],
   uom: ["uom", "unit"],
   inv: ["inv", "inv no", "inv no.", "inv code", "lot", "invoice", "invoice no", "inv_no", "inv_code", "inv."],
@@ -45,7 +46,7 @@ const MAP: Record<string, string[]> = {
 // Columns we consume into typed fields (so they don't also land in `extra`).
 const CONSUMED = new Set([
   ...MAP.sr, ...MAP.thaily, ...MAP.size, ...MAP.colourCode, ...MAP.colour,
-  ...MAP.character, ...MAP.name, ...MAP.inventory, ...MAP.uom,
+  ...MAP.character, ...MAP.name, ...MAP.updatedInventory, ...MAP.inventory, ...MAP.uom,
   "chain image", "image", "image map", "photo", "picture", // embedded-image columns: ignored here
 ]);
 
@@ -98,6 +99,7 @@ export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[]
         colour = clean(row[iColourCode]);
         const full = iColour !== undefined ? clean(row[iColour]) : null;
         if (full) extra["Colour"] = full;
+        if (!colour && full) colour = full;
       } else if (iColour !== undefined) {
         colour = clean(row[iColour]);
       }
@@ -117,14 +119,16 @@ export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[]
       const iSize = col(MAP.size);
       const iChar = col(MAP.character);
       const iName = col(MAP.name);
+      const iUpdatedInv = col(MAP.updatedInventory);
       const iInvq = col(MAP.inventory);
       const iUom = col(MAP.uom);
       // Infer UOM from a "Stock (Pcs)" style header when there's no UOM column.
-      const stockHeader = MAP.inventory.find((n) => n in idx);
+      const stockHeader = (iUpdatedInv !== undefined ? MAP.updatedInventory : MAP.inventory).find((n) => n in idx);
       const inferredUom = stockHeader && /\(([^)]+)\)/.exec(stockHeader)?.[1];
 
       const size = iSize !== undefined ? clean(row[iSize]) : null;
-      const inventory = iInvq !== undefined ? num(row[iInvq]) : null;
+      const updatedVal = iUpdatedInv !== undefined ? num(row[iUpdatedInv]) : null;
+      const inventory = updatedVal !== null ? updatedVal : (iInvq !== undefined ? num(row[iInvq]) : null);
       const uom = (iUom !== undefined ? clean(row[iUom]) : null) ?? (inferredUom ? titleCase(inferredUom) : null);
 
       out.push({
