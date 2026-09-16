@@ -78,15 +78,13 @@ export async function GET(req: Request) {
       { header: "SR", key: "sr", width: 6 },
       { header: "Photo", key: "img", width: 18 },
       { header: "Item Name", key: "name", width: 28 },
-      { header: "Size", key: "size", width: 10 },
-      { header: "Colour", key: "colour", width: 10 },
-      { header: "Colour Name", key: "cname", width: 14 },
-      { header: "Design", key: "character", width: 16 },
+      { header: "Design", key: "character", width: 18 },
+      { header: "Size", key: "size", width: 12 },
+      { header: "Colour", key: "colour", width: 12 },
       { header: "Inventory", key: "inv", width: 12 },
       { header: "UOM", key: "uom", width: 8 },
       { header: "Qty (Pcs)", key: "pcs", width: 12 },
       { header: "INV Code", key: "invcode", width: 14 },
-      { header: "Photo URL", key: "url", width: 44 },
     ];
     const head = ws.getRow(1);
     head.font = { bold: true };
@@ -100,15 +98,13 @@ export async function GET(req: Request) {
         sr: it.sr,
         img: "",
         name: it.name ?? "",
+        character: it.character ?? "",
         size: it.size ?? "",
         colour: it.colour ?? "",
-        cname: extra["Colour"] ?? "",
-        character: it.character ?? "",
         inv: it.inventory ?? "",
         uom: it.uom ?? "",
         pcs: it.qty_pcs ?? "",
         invcode: invCode,
-        url: it.photo_path ? fullUrl(it.photo_path) : "",
       });
     }
 

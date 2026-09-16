@@ -24,7 +24,8 @@ const GROUP_SYNONYMS = ["thaily", "group"];
 export async function extractAndUploadExcelImages(
   buf: ArrayBuffer | Buffer,
   department: string,
-  supabase: SupabaseClient
+  supabase: SupabaseClient,
+  srOffsets?: Record<string, number>
 ): Promise<number> {
   if (!uploadConfigured()) return 0;
 
@@ -85,8 +86,8 @@ export async function extractAndUploadExcelImages(
       }
 
       if (srVal == null || srVal === "") continue;
-      const sr = Number(String(srVal).replace(/,/g, "").trim());
-      if (!Number.isFinite(sr)) continue;
+      const rawSr = Number(String(srVal).replace(/,/g, "").trim());
+      if (!Number.isFinite(rawSr)) continue;
 
       let thaily = sheetGroup;
       if (groupColIdx !== null) {
@@ -95,6 +96,8 @@ export async function extractAndUploadExcelImages(
           thaily = String(gVal).trim();
         }
       }
+
+      const sr = rawSr + (srOffsets?.[thaily] ?? 0);
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const imgData = wb.getImage(Number(img.imageId) || (img.imageId as any));

@@ -139,6 +139,21 @@ function ImportPanel({ departments }: { departments: string[] }) {
       <div className="form-grid">
         <DepartmentField departments={departments} value={dept} onChange={setDept} id="imp-dept" />
         <input type="hidden" name="department" value={dept} />
+
+        <div className="fld full">
+          <label>Import Mode</label>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 4 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14 }}>
+              <input type="radio" name="mode" value="append" defaultChecked />
+              <span><strong>Append as new items</strong> (Auto-numbers SR after existing items so nothing is overwritten)</span>
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14 }}>
+              <input type="radio" name="mode" value="update" />
+              <span><strong>Update existing items</strong> (Overwrites matching SR numbers)</span>
+            </label>
+          </div>
+        </div>
+
         <div className="fld full">
           <label htmlFor="imp-file">Excel file (.xlsx with or without photos)</label>
           <div className="file-drop">

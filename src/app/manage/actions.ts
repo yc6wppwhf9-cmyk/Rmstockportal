@@ -49,6 +49,33 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
   let supabase;
   try { supabase = writeClient(); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
 
+  const mode = String(formData.get("mode") ?? "append"); // "append" or "update"
+  const srOffsets: Record<string, number> = {};
+
+  if (mode === "append") {
+    const distinctGroups = [...new Set(rows.map((r) => r.thaily))];
+    for (const g of distinctGroups) {
+      const { data: maxRow } = await supabase
+        .from("rm_item")
+        .select("sr")
+        .eq("department", department)
+        .eq("thaily", g)
+        .order("sr", { ascending: false })
+        .limit(1);
+      const maxSr = maxRow && maxRow[0]?.sr ? Number(maxRow[0].sr) : 0;
+      if (maxSr > 0) {
+        srOffsets[g] = maxSr;
+      }
+    }
+    if (Object.keys(srOffsets).length > 0) {
+      for (const r of rows) {
+        if (srOffsets[r.thaily]) {
+          r.sr += srOffsets[r.thaily];
+        }
+      }
+    }
+  }
+
   // Upsert in batches; never overwrite an existing photo.
   for (let i = 0; i < rows.length; i += 200) {
     const { error } = await supabase
@@ -60,7 +87,7 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
   // Extract and upload embedded photos from Excel
   let photosCount = 0;
   try {
-    photosCount = await extractAndUploadExcelImages(arrayBuffer, department, supabase);
+    photosCount = await extractAndUploadExcelImages(arrayBuffer, department, supabase, srOffsets);
   } catch {
     /* continue even if image extraction fails */
   }
