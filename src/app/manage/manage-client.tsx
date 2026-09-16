@@ -42,12 +42,39 @@ export function ManageClient({
   gated: boolean;
   departments: string[];
 }) {
+  const [activeTab, setActiveTab] = useState<"import" | "add" | "export">("import");
+
   if (!unlocked) return <LockForm />;
   return (
     <div className="panels">
-      <ImportPanel departments={departments} />
-      <AddItemPanel departments={departments} />
-      <ExportPanel departments={departments} />
+      <div className="manage-tabs">
+        <button
+          type="button"
+          className={`manage-tab ${activeTab === "import" ? "active" : ""}`}
+          onClick={() => setActiveTab("import")}
+        >
+          📥 Import Excel
+        </button>
+        <button
+          type="button"
+          className={`manage-tab ${activeTab === "add" ? "active" : ""}`}
+          onClick={() => setActiveTab("add")}
+        >
+          ➕ Add Single Item
+        </button>
+        <button
+          type="button"
+          className={`manage-tab ${activeTab === "export" ? "active" : ""}`}
+          onClick={() => setActiveTab("export")}
+        >
+          📤 Export Excel
+        </button>
+      </div>
+
+      {activeTab === "import" && <ImportPanel departments={departments} />}
+      {activeTab === "add" && <AddItemPanel departments={departments} />}
+      {activeTab === "export" && <ExportPanel departments={departments} />}
+
       {gated && (
         <p className="hint-note" style={{ textAlign: "center" }}>
           You’re unlocked on this device. Viewing and photographing don’t need the passcode.
@@ -245,29 +272,15 @@ function ImportPanel({ departments }: { departments: string[] }) {
         <input type="hidden" name="department" value={dept} />
 
         <div className="fld full">
-          <label>Import Mode</label>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 4 }}>
-            <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14 }}>
-              <input
-                type="radio"
-                name="mode"
-                value="append"
-                checked={mode === "append"}
-                onChange={() => setMode("append")}
-              />
-              <span><strong>Append as new items</strong> (Auto-numbers SR after existing items so nothing is overwritten)</span>
-            </label>
-            <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14 }}>
-              <input
-                type="radio"
-                name="mode"
-                value="update"
-                checked={mode === "update"}
-                onChange={() => setMode("update")}
-              />
-              <span><strong>Update existing items</strong> (Overwrites matching SR numbers)</span>
-            </label>
-          </div>
+          <label htmlFor="imp-mode">If items already exist in database</label>
+          <select
+            id="imp-mode"
+            value={mode}
+            onChange={(e) => setMode(e.target.value)}
+          >
+            <option value="append">➕ Append new items (Auto-number SR after existing)</option>
+            <option value="update">🔄 Update existing items (Overwrite matching SR)</option>
+          </select>
         </div>
 
         <div className="fld full">
