@@ -261,8 +261,8 @@ main{max-width:1180px;margin:0 auto;padding:16px 18px 80px}
 
 /* Manage / add-items */
 .panels{max-width:640px;margin:8px auto 0;display:flex;flex-direction:column;gap:16px}
-.manage-tabs{display:flex;background:var(--surface-2);padding:4px;border-radius:12px;border:1px solid var(--line);gap:4px;margin-bottom:2px}
-.manage-tab{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 12px;font-size:13px;font-weight:600;color:var(--muted);border:none;background:transparent;border-radius:9px;cursor:pointer;transition:all .15s}
+.manage-tabs{display:flex;flex-wrap:wrap;background:var(--surface-2);padding:4px;border-radius:12px;border:1px solid var(--line);gap:4px;margin-bottom:2px}
+.manage-tab{flex:1 1 auto;min-width:125px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 12px;font-size:13px;font-weight:600;color:var(--muted);border:none;background:transparent;border-radius:9px;cursor:pointer;transition:all .15s;white-space:nowrap}
 .manage-tab:hover{color:var(--ink)}
 .manage-tab.active{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px}
