@@ -53,7 +53,7 @@ export function ManageClient({
           className={`manage-tab ${activeTab === "import" ? "active" : ""}`}
           onClick={() => setActiveTab("import")}
         >
-          📥 Import New Items
+          📤 Upload Excel
         </button>
         <button
           type="button"
@@ -74,7 +74,7 @@ export function ManageClient({
           className={`manage-tab ${activeTab === "export" ? "active" : ""}`}
           onClick={() => setActiveTab("export")}
         >
-          📤 Export Excel
+          📥 Download Excel
         </button>
       </div>
 
@@ -272,9 +272,9 @@ function ImportPanel({ departments }: { departments: string[] }) {
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="panel">
-      <h2>Import New Items (with photos)</h2>
+      <h2>Upload Excel (with photos)</h2>
       <p className="sub">
-        Upload an Excel workbook to append new items. Serial numbers automatically continue after existing items so nothing is overwritten.
+        Upload an Excel workbook to add new items. Serial numbers automatically continue after existing items so nothing is overwritten.
       </p>
 
       <div className="form-grid">
@@ -284,7 +284,7 @@ function ImportPanel({ departments }: { departments: string[] }) {
         <div className="fld full">
           <label htmlFor="imp-file">Excel file (.xlsx with or without photos)</label>
           <div className="file-drop">
-            Choose the workbook to import (.xlsx)
+            Choose the Excel file to upload (.xlsx)
             <input
               id="imp-file"
               ref={fileInputRef}
@@ -318,14 +318,14 @@ function ImportPanel({ departments }: { departments: string[] }) {
       {state && !state.ok && <div className="msg err">{state.error}</div>}
       {state && state.ok && (
         <div className="msg ok">
-          Imported {state.imported} new item(s) into “{state.department}” ({state.groups.length} group
+          Uploaded {state.imported} new item(s) into “{state.department}” ({state.groups.length} group
           {state.groups.length === 1 ? "" : "s"}: {state.groups.join(", ")})
           {state.photos ? ` with ${state.photos} photo(s) uploaded.` : "."}
         </div>
       )}
 
       <button className="btn primary block" type="submit" disabled={!dept || pending}>
-        {pending ? (progressMsg ?? "Importing…") : "Import new items"}
+        {pending ? (progressMsg ?? "Uploading…") : "Upload Excel"}
       </button>
       {!dept && <p className="hint-note">Select or name a department to enable the file picker.</p>}
     </form>
@@ -336,7 +336,6 @@ function ImportPanel({ departments }: { departments: string[] }) {
 function UpdateStockPanel({ departments }: { departments: string[] }) {
   const router = useRouter();
   const [dept, setDept] = useState<string>(departments[0] ?? "");
-  const [uploadPhotos, setUploadPhotos] = useState(true);
   const [pending, setPending] = useState(false);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [state, setState] = useState<ImportState>(null);
@@ -362,7 +361,7 @@ function UpdateStockPanel({ departments }: { departments: string[] }) {
     try {
       const arrayBuffer = await file.arrayBuffer();
 
-      setProgressMsg("Parsing spreadsheet data...");
+      setProgressMsg("Parsing spreadsheet stock data...");
       const rows = parseWorkbook(arrayBuffer, dept);
       if (!rows || rows.length === 0) {
         setPending(false);
@@ -380,48 +379,6 @@ function UpdateStockPanel({ departments }: { departments: string[] }) {
         return;
       }
 
-      let photosCount = 0;
-      if (uploadPhotos) {
-        setProgressMsg("Checking for photos in Excel...");
-        try {
-          const extractedImages = await extractExcelImagesClient(arrayBuffer, dept, saveRes.srOffsets);
-          if (extractedImages.length > 0) {
-            const totalPhotos = extractedImages.length;
-            const CONCURRENCY = 4;
-            let donePhotos = 0;
-
-            setProgressMsg(`Found ${totalPhotos} photo(s). Updating photos: 0 / ${totalPhotos} (0%)...`);
-
-            for (let i = 0; i < extractedImages.length; i += CONCURRENCY) {
-              const chunk = extractedImages.slice(i, i + CONCURRENCY);
-              await Promise.all(
-                chunk.map(async (img) => {
-                  try {
-                    const pf = new FormData();
-                    pf.append("department", img.department);
-                    pf.append("thaily", img.thaily);
-                    pf.append("sr", String(img.sr));
-                    pf.append("photo", new File([img.blob], `photo.${img.extension}`, { type: img.blob.type }));
-                    const upRes = await uploadPhoto(pf);
-                    if (upRes.ok) {
-                      photosCount++;
-                    }
-                  } catch {
-                    /* continue on single photo error */
-                  } finally {
-                    donePhotos++;
-                    const pct = Math.round((donePhotos / totalPhotos) * 100);
-                    setProgressMsg(`Updating photos: ${donePhotos} / ${totalPhotos} (${pct}%)...`);
-                  }
-                })
-              );
-            }
-          }
-        } catch (err) {
-          console.error("Photo update error:", err);
-        }
-      }
-
       setPending(false);
       setProgressMsg(null);
       setState({
@@ -429,7 +386,6 @@ function UpdateStockPanel({ departments }: { departments: string[] }) {
         imported: saveRes.imported,
         department: saveRes.department,
         groups: saveRes.groups,
-        photos: photosCount,
       });
 
       if (formRef.current) {
@@ -450,7 +406,7 @@ function UpdateStockPanel({ departments }: { departments: string[] }) {
     <form ref={formRef} onSubmit={onSubmit} className="panel">
       <h2>Update Stock Quantities from Excel</h2>
       <p className="sub">
-        Upload an updated Excel sheet to refresh Stock, SOH, Qty, and INV codes for existing items. Existing photos are safely preserved.
+        Upload an updated Excel sheet to refresh Stock, SOH, Qty, and INV codes for existing items. Only quantities are updated; existing photos are preserved.
       </p>
 
       <div className="form-grid">
@@ -471,18 +427,6 @@ function UpdateStockPanel({ departments }: { departments: string[] }) {
             />
           </div>
         </div>
-
-        <div className="fld full">
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, textTransform: "none", color: "var(--ink)", fontWeight: 500 }}>
-            <input
-              type="checkbox"
-              checked={uploadPhotos}
-              onChange={(e) => setUploadPhotos(e.target.checked)}
-              disabled={pending}
-            />
-            <span>Also extract & update photos if present in sheet (Uncheck for instant stock-only update)</span>
-          </label>
-        </div>
       </div>
 
       {progressMsg && (
@@ -494,9 +438,8 @@ function UpdateStockPanel({ departments }: { departments: string[] }) {
       {state && !state.ok && <div className="msg err">{state.error}</div>}
       {state && state.ok && (
         <div className="msg ok">
-          Updated stock for {state.imported} item(s) in “{state.department}” ({state.groups.length} group
+          Successfully updated stock for {state.imported} item(s) in “{state.department}” ({state.groups.length} group
           {state.groups.length === 1 ? "" : "s"}: {state.groups.join(", ")})
-          {state.photos ? ` with ${state.photos} photo(s) updated.` : "."}
         </div>
       )}
 
@@ -508,17 +451,17 @@ function UpdateStockPanel({ departments }: { departments: string[] }) {
   );
 }
 
-/* ── Export ───────────────────────────────────────── */
+/* ── Download Excel ───────────────────────────────── */
 function ExportPanel({ departments }: { departments: string[] }) {
   return (
     <div className="panel">
-      <h2>Export to Excel</h2>
-      <p className="sub">Downloads an .xlsx with all fields and each item’s photo embedded in the row.</p>
-      <a className="btn primary block" href="/export">Export everything (with photos)</a>
+      <h2>Download Excel</h2>
+      <p className="sub">Download an .xlsx file with all fields and each item’s photo embedded in the row.</p>
+      <a className="btn primary block" href="/export">Download everything (with photos)</a>
       {departments.length > 1 && (
         <div className="form-grid" style={{ marginTop: 12 }}>
           {departments.map((d) => (
-            <a key={d} className="btn" href={`/export?department=${encodeURIComponent(d)}`}>{d}</a>
+            <a key={d} className="btn" href={`/export?department=${encodeURIComponent(d)}`}>Download {d}</a>
           ))}
         </div>
       )}
