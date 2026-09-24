@@ -8,6 +8,19 @@ import { parseWorkbook } from "@/lib/parse-workbook";
 import { extractAndUploadExcelImages } from "@/lib/extract-images";
 import { computePcs } from "@/lib/pcs";
 
+// Postgres rejects an upsert where two rows share the conflict key
+// ("ON CONFLICT DO UPDATE command cannot affect row a second time"), so
+// collapse duplicate (department, thaily, sr) rows — the last one wins.
+function dedupeByKey<T extends { department: string; thaily: string; sr: number }>(rows: T[]): T[] {
+  const byKey = new Map<string, T>();
+  for (const r of rows) {
+    const k = `${r.department}\u0000${r.thaily}\u0000${r.sr}`;
+    byKey.delete(k);
+    byKey.set(k, r);
+  }
+  return [...byKey.values()];
+}
+
 export type UnlockState = { ok: boolean; error?: string };
 
 export async function unlock(_prev: UnlockState, formData: FormData): Promise<UnlockState> {
@@ -64,10 +77,11 @@ export async function saveImportedRows(
   }
 
   // Upsert in batches of 200
-  for (let i = 0; i < rows.length; i += 200) {
+  const unique = dedupeByKey(rows);
+  for (let i = 0; i < unique.length; i += 200) {
     const { error } = await supabase
       .from("rm_item")
-      .upsert(rows.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
+      .upsert(unique.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
     if (error) return { ok: false, error: error.message };
   }
 
@@ -133,10 +147,11 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
   }
 
   // Upsert in batches; never overwrite an existing photo.
-  for (let i = 0; i < rows.length; i += 200) {
+  const unique = dedupeByKey(rows);
+  for (let i = 0; i < unique.length; i += 200) {
     const { error } = await supabase
       .from("rm_item")
-      .upsert(rows.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
+      .upsert(unique.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
     if (error) return { ok: false, error: error.message };
   }
 

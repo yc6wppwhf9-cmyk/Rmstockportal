@@ -71,6 +71,18 @@ for (const sheetName of wb.SheetNames) {
   }
 }
 
+// Drop duplicate (department, thaily, sr) keys — last wins — or Postgres
+// rejects the batch with "ON CONFLICT DO UPDATE command cannot affect row a second time".
+{
+  const byKey = new Map();
+  for (const r of rows) {
+    const k = `${r.department}\u0000${r.thaily}\u0000${r.sr}`;
+    byKey.delete(k);
+    byKey.set(k, r);
+  }
+  rows.splice(0, rows.length, ...byKey.values());
+}
+
 console.log(`Parsed ${rows.length} rows from ${wb.SheetNames.length} sheet(s) into department "${department}".`);
 const supabase = createClient(url, key, { auth: { persistSession: false } });
 
