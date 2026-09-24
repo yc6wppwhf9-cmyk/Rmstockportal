@@ -21,6 +21,18 @@ function dedupeByKey<T extends { department: string; thaily: string; sr: number 
   return [...byKey.values()];
 }
 
+type ExistingItem = {
+  thaily: string;
+  sr: number;
+  size: string | null;
+  colour: string | null;
+  character: string | null;
+  name: string | null;
+  inventory: number | null;
+  uom: string | null;
+  extra: Record<string, string> | null;
+};
+
 export type UnlockState = { ok: boolean; error?: string };
 
 export async function unlock(_prev: UnlockState, formData: FormData): Promise<UnlockState> {
@@ -76,8 +88,47 @@ export async function saveImportedRows(
     }
   }
 
+  let unique = dedupeByKey(rows);
+
+  // Update Stock is quantity-only: for items that already exist, keep their
+  // saved size, name, colour, etc. and change just the stock (and INV code).
+  if (mode === "update") {
+    const groups = [...new Set(unique.map((r) => r.thaily))];
+    const existing = new Map<string, ExistingItem>();
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase
+        .from("rm_item")
+        .select("thaily, sr, size, colour, character, name, inventory, uom, extra")
+        .eq("department", department)
+        .in("thaily", groups)
+        .range(from, from + 999);
+      if (error) return { ok: false, error: error.message };
+      for (const e of (data ?? []) as ExistingItem[]) existing.set(`${e.thaily}\u0000${e.sr}`, e);
+      if (!data || data.length < 1000) break;
+    }
+    unique = unique.map((r) => {
+      const e = existing.get(`${r.thaily}\u0000${r.sr}`);
+      if (!e) return r; // new item: insert as uploaded
+      const size = e.size ?? r.size;
+      const uom = e.uom ?? r.uom;
+      const inventory = r.inventory ?? e.inventory;
+      const extra = { ...(e.extra ?? {}) };
+      if (r.extra["INV"]) extra["INV"] = r.extra["INV"];
+      return {
+        ...r,
+        size,
+        colour: e.colour ?? r.colour,
+        character: e.character ?? r.character,
+        name: e.name ?? r.name,
+        inventory,
+        uom,
+        qty_pcs: computePcs(uom, inventory, size),
+        extra,
+      };
+    });
+  }
+
   // Upsert in batches of 200
-  const unique = dedupeByKey(rows);
   for (let i = 0; i < unique.length; i += 200) {
     const { error } = await supabase
       .from("rm_item")
