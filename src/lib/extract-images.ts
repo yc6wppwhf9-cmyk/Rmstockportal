@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { uploadImage, uploadConfigured } from "./cloudinary";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { GROUP_HEADERS, normGroup } from "./parse-workbook";
 
 function safe(seg: string): string {
   return seg.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -15,7 +16,7 @@ export type ExtractedImage = {
 };
 
 const SR_SYNONYMS = ["sr no", "sr", "serial", "serial no", "s.no", "s no", "sno"];
-const GROUP_SYNONYMS = ["thaily", "group"];
+const GROUP_SYNONYMS = GROUP_HEADERS;
 
 /**
  * Extract embedded photos from each worksheet in the Excel workbook,
@@ -93,7 +94,7 @@ export async function extractAndUploadExcelImages(
       if (groupColIdx !== null) {
         const gVal = row.getCell(groupColIdx).value;
         if (gVal != null && String(gVal).trim() !== "") {
-          thaily = String(gVal).trim();
+          thaily = normGroup(String(gVal).trim());
         }
       }
 
