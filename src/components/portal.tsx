@@ -689,13 +689,15 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
               const busy = busyKey === k;
               const has = Boolean(i.photoUrl);
               const invCode = getInvCode(i);
+              const outOfStock = i.inventory === 0;
               return (
-                <article className="card" key={i.id}>
+                <article className={`card${outOfStock ? " out" : ""}`} key={i.id}>
                   <div className={`shot${busy ? " busy" : ""}`} onClick={() => onShotClick(i)}
                     role="button" tabIndex={0}
                     onKeyDown={(e) => { if (e.key === "Enter") onShotClick(i); }}
                     aria-label={`Serial ${i.sr}${has ? ", view or retake photo" : ", take photo"}`}>
                     <span className="sr-badge">#{i.sr}</span>
+                    {outOfStock && <span className="oos-badge">Out of stock</span>}
                     <span
                       className={`stat ${has ? "done" : "todo"}`}
                       aria-hidden="true"
