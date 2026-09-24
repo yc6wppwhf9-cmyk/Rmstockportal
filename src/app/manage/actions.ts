@@ -112,7 +112,9 @@ export async function saveImportedRows(
       const size = e.size ?? r.size;
       const uom = e.uom ?? r.uom;
       const inventory = r.inventory ?? e.inventory;
-      const extra = { ...(e.extra ?? {}) };
+      // Keep saved extra fields (Remark, Brand…); the file only fills ones that
+      // are missing, so re-uploading a sheet can restore a wiped Remark.
+      const extra = { ...r.extra, ...(e.extra ?? {}) };
       if (r.extra["INV"]) extra["INV"] = r.extra["INV"];
       return {
         ...r,
