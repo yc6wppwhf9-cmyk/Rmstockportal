@@ -20,6 +20,42 @@ function cloudUrl(publicId: string | null | undefined): string | null {
 }
 const toView = (row: RmItem): RmItemView => ({ ...row, photoUrl: cloudUrl(row.photo_path) });
 
+/* Typo-tolerant search: "mrveal" finds "Marvel", "spidrman" finds "Spiderman". */
+
+// Edit distance counting swapped neighbours as one edit (optimal string alignment).
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return d[a.length][b.length];
+}
+
+// True when every word of the query matches a word in the item, allowing typos
+// (1 for 4–5 letters, 2 for longer). Anything with digits (SR, codes, sizes)
+// must match exactly.
+function fuzzyMatch(query: string, hay: string): boolean {
+  const words = hay.split(/[^a-z0-9]+/).filter(Boolean);
+  return query.split(/[^a-z0-9]+/).filter(Boolean).every((t) => {
+    if (hay.includes(t)) return true;
+    if (t.length < 4 || /\d/.test(t)) return false;
+    const max = t.length <= 5 ? 1 : 2;
+    return words.some((w) =>
+      editDistance(t, w, max) <= max ||
+      // still typing: compare against the start of a longer word
+      (w.length > t.length && editDistance(t, w.slice(0, t.length), max) <= max && t.length >= 5)
+    );
+  });
+}
+
 function getInvCode(i: RmItem): string | null {
   if (!i.extra || typeof i.extra !== "object") return null;
   for (const [k, v] of Object.entries(i.extra)) {
@@ -319,7 +355,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
         ].filter(Boolean).join(" ").toLowerCase();
         const cleanQ = q.replace(/[\s\-_]+/g, "");
         const cleanHay = hay.replace(/[\s\-_]+/g, "");
-        if (!hay.includes(q) && !cleanHay.includes(cleanQ)) return false;
+        if (!hay.includes(q) && !cleanHay.includes(cleanQ) && !fuzzyMatch(q, hay)) return false;
       }
       return true;
     });
