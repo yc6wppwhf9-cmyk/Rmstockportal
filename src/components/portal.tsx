@@ -8,8 +8,12 @@ import { fetchAllItems } from "@/lib/fetch-items";
 import { CameraModal } from "./camera";
 
 const keyOf = (d: string, t: string, s: number) => `${d}::${t}::${s}`;
+// Virtual tab holding every item with 0 stock, whatever its Thaily.
+const OUT_OF_STOCK = "__out_of_stock__";
+const isOutOfStock = (i: { inventory: number | null }) => i.inventory === 0;
+const tabOf = (i: { thaily: string; inventory: number | null }) => (isOutOfStock(i) ? OUT_OF_STOCK : i.thaily);
 const groupLabel = (_dept: string, t: string | null | undefined) =>
-  t ? (/^\d+$/.test(String(t)) ? `Thaily ${t}` : String(t)) : "";
+  t === OUT_OF_STOCK ? "Out of Stock" : t ? (/^\d+$/.test(String(t)) ? `Thaily ${t}` : String(t)) : "";
 
 /** Client-safe Cloudinary URL (reads only the public cloud name). */
 const CLOUD = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
@@ -114,8 +118,12 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
 
   const thailysFor = useCallback(
     (dept: string) =>
-      [...new Set((items ?? []).filter((i) => i.department === dept).map((i) => i.thaily).filter(Boolean))]
-        .sort((a, b) => (Number(a) - Number(b)) || (a || "").localeCompare(b || "")),
+    {
+      const inDept = (items ?? []).filter((i) => i.department === dept);
+      const groups = [...new Set(inDept.map((i) => i.thaily).filter(Boolean))]
+        .sort((a, b) => (Number(a) - Number(b)) || (a || "").localeCompare(b || ""));
+      return inDept.some(isOutOfStock) ? [...groups, OUT_OF_STOCK] : groups;
+    },
     [items]
   );
   const [activeTab, setActiveTab] = useState<string>(thailysFor(departments[0] ?? "")[0] ?? "All");
@@ -307,11 +315,15 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
   }, [items]);
 
   const thailys = thailysFor(activeDept);
+  // A tab can vanish (e.g. Out of Stock once everything is restocked): fall back to the first one.
+  useEffect(() => {
+    if (thailys.length && !thailys.includes(activeTab)) setActiveTab(thailys[0]);
+  }, [thailys, activeTab]);
   const perThaily = useMemo(() => {
     const m: Record<string, { done: number; total: number }> = {};
     for (const i of items) {
       if (i.department !== activeDept) continue;
-      const e = (m[i.thaily] ??= { done: 0, total: 0 });
+      const e = (m[tabOf(i)] ??= { done: 0, total: 0 });
       e.total++;
       if (i.photoUrl) e.done++;
     }
@@ -327,7 +339,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
     const mx = invMax ? Number(invMax) : null;
     return items.filter((i) => {
       if (i.department !== activeDept) return false;
-      if (i.thaily !== activeTab) return false;
+      if (tabOf(i) !== activeTab) return false;
       if (statusFilter === "done" && !i.photoUrl) return false;
       if (statusFilter === "todo" && i.photoUrl) return false;
       if (colours.size) {
@@ -662,7 +674,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
             const c = perThaily[t] ?? { done: 0, total: 0 };
             const dot = c.done === 0 ? "empty" : c.done === c.total ? "" : "partial";
             return (
-              <button key={t} className="tab" role="tab" aria-selected={t === activeTab}
+              <button key={t} className={`tab${t === OUT_OF_STOCK ? " tab-oos" : ""}`} role="tab" aria-selected={t === activeTab}
                 onClick={() => setActiveTab(t)}>
                 <span className={`dot ${dot}`} />
                 {groupLabel(activeDept, t)}
@@ -732,7 +744,9 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
                     role="button" tabIndex={0}
                     onKeyDown={(e) => { if (e.key === "Enter") onShotClick(i); }}
                     aria-label={`Serial ${i.sr}${has ? ", view or retake photo" : ", take photo"}`}>
-                    <span className="sr-badge">#{i.sr}</span>
+                    <span className="sr-badge">
+                      {activeTab === OUT_OF_STOCK && `${groupLabel(i.department, i.thaily)} · `}#{i.sr}
+                    </span>
                     {outOfStock && <span className="oos-badge">Out of stock</span>}
                     <span
                       className={`stat ${has ? "done" : "todo"}`}
