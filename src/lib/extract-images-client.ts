@@ -1,7 +1,8 @@
 import ExcelJS from "exceljs";
+import { GROUP_HEADERS, normGroup } from "./parse-workbook";
 
 const SR_SYNONYMS = ["sr no", "sr", "serial", "serial no", "s.no", "s no", "sno"];
-const GROUP_SYNONYMS = ["thaily", "group"];
+const GROUP_SYNONYMS = GROUP_HEADERS;
 
 export type ClientExtractedImage = {
   department: string;
@@ -77,7 +78,7 @@ export async function extractExcelImagesClient(
       if (groupColIdx !== null) {
         const gVal = row.getCell(groupColIdx).value;
         if (gVal != null && String(gVal).trim() !== "") {
-          thaily = String(gVal).trim();
+          thaily = normGroup(String(gVal).trim());
         }
       }
 

@@ -29,9 +29,15 @@ const num = (v: unknown): number | null => {
 };
 
 // Header synonyms → our core fields. First match wins.
+export const GROUP_HEADERS = [
+  "thaily", "thally", "thaly", "thaili", "thali",
+  "thaily no", "thaily no.", "thally no", "thally no.", "thaily number", "thally number",
+  "group", "group no", "group no.",
+];
+
 const MAP: Record<string, string[]> = {
   sr: ["sr no", "sr", "serial", "serial no", "s.no", "s no", "sno"],
-  thaily: ["thaily", "group"],
+  thaily: GROUP_HEADERS,
   size: ["size"],
   colourCode: ["colour code", "color code"],
   colour: ["colour", "color"],
@@ -50,6 +56,28 @@ const CONSUMED = new Set([
   "chain image", "image", "image map", "photo", "picture", // embedded-image columns: ignored here
 ]);
 
+// "Thaily 1" / "Thally-1" / "Group 2" → "1" / "2", so values typed in a
+// column match the numeric groups taken from sheet names.
+export function normGroup(v: string): string {
+  const m = /^(?:thai?l+y|thali|thaili|group)\s*(?:no\.?)?\s*[-:#.]?\s*(\S.*)$/i.exec(v);
+  return m ? m[1].trim() : v;
+}
+
+// SheetJS only keeps a merged cell's value in its top-left cell; copy it into
+// every cell of the merge so e.g. a Thaily merged down many rows applies to all.
+function fillMerges(ws: XLSX.WorkSheet) {
+  for (const mg of ws["!merges"] ?? []) {
+    const src = ws[XLSX.utils.encode_cell(mg.s)];
+    if (!src) continue;
+    for (let r = mg.s.r; r <= mg.e.r; r++) {
+      for (let c = mg.s.c; c <= mg.e.c; c++) {
+        if (r === mg.s.r && c === mg.s.c) continue;
+        ws[XLSX.utils.encode_cell({ r, c })] = { ...src };
+      }
+    }
+  }
+}
+
 function titleCase(h: string): string {
   return h.replace(/\b\w/g, (m) => m.toUpperCase());
 }
@@ -60,6 +88,7 @@ export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[]
 
   for (const sheetName of wb.SheetNames) {
     const ws = wb.Sheets[sheetName];
+    fillMerges(ws);
     const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, blankrows: false });
     if (!aoa.length) continue;
 
@@ -89,7 +118,8 @@ export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[]
       const sr = num(row[iSr]);
       if (sr === null) continue;
 
-      const group = (iGroup !== undefined ? clean(row[iGroup]) : null) ?? sheetGroup;
+      const rawGroup = iGroup !== undefined ? clean(row[iGroup]) : null;
+      const group = rawGroup !== null ? normGroup(rawGroup) : sheetGroup;
 
       // colour: prefer the code column; if both code and full colour exist, the
       // full name goes to extra.

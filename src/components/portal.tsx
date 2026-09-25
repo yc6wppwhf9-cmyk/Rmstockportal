@@ -8,8 +8,12 @@ import { fetchAllItems } from "@/lib/fetch-items";
 import { CameraModal } from "./camera";
 
 const keyOf = (d: string, t: string, s: number) => `${d}::${t}::${s}`;
+// Virtual tab holding every item with 0 stock, whatever its Thaily.
+const OUT_OF_STOCK = "__out_of_stock__";
+const isOutOfStock = (i: { inventory: number | null }) => i.inventory === 0;
+const tabOf = (i: { thaily: string; inventory: number | null }) => (isOutOfStock(i) ? OUT_OF_STOCK : i.thaily);
 const groupLabel = (_dept: string, t: string | null | undefined) =>
-  t ? (/^\d+$/.test(String(t)) ? `Thaily ${t}` : String(t)) : "";
+  t === OUT_OF_STOCK ? "Out of Stock" : t ? (/^\d+$/.test(String(t)) ? `Thaily ${t}` : String(t)) : "";
 
 /** Client-safe Cloudinary URL (reads only the public cloud name). */
 const CLOUD = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
@@ -19,6 +23,42 @@ function cloudUrl(publicId: string | null | undefined): string | null {
   return `https://res.cloudinary.com/${CLOUD}/image/upload/f_auto,q_auto/${enc}`;
 }
 const toView = (row: RmItem): RmItemView => ({ ...row, photoUrl: cloudUrl(row.photo_path) });
+
+/* Typo-tolerant search: "mrveal" finds "Marvel", "spidrman" finds "Spiderman". */
+
+// Edit distance counting swapped neighbours as one edit (optimal string alignment).
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return d[a.length][b.length];
+}
+
+// True when every word of the query matches a word in the item, allowing typos
+// (1 for 4–5 letters, 2 for longer). Anything with digits (SR, codes, sizes)
+// must match exactly.
+function fuzzyMatch(query: string, hay: string): boolean {
+  const words = hay.split(/[^a-z0-9]+/).filter(Boolean);
+  return query.split(/[^a-z0-9]+/).filter(Boolean).every((t) => {
+    if (hay.includes(t)) return true;
+    if (t.length < 4 || /\d/.test(t)) return false;
+    const max = t.length <= 5 ? 1 : 2;
+    return words.some((w) =>
+      editDistance(t, w, max) <= max ||
+      // still typing: compare against the start of a longer word
+      (w.length > t.length && editDistance(t, w.slice(0, t.length), max) <= max && t.length >= 5)
+    );
+  });
+}
 
 function getInvCode(i: RmItem): string | null {
   if (!i.extra || typeof i.extra !== "object") return null;
@@ -78,8 +118,13 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
 
   const thailysFor = useCallback(
     (dept: string) =>
-      [...new Set((items ?? []).filter((i) => i.department === dept).map((i) => i.thaily).filter(Boolean))]
-        .sort((a, b) => (Number(a) - Number(b)) || (a || "").localeCompare(b || "")),
+    {
+      const inDept = (items ?? []).filter((i) => i.department === dept);
+      const groups = [...new Set(inDept.map((i) => i.thaily).filter(Boolean))]
+        .sort((a, b) => (Number(a) - Number(b)) || (a || "").localeCompare(b || ""));
+      // Every department always gets an Out of Stock tab, even when it's empty.
+      return inDept.length ? [...groups, OUT_OF_STOCK] : groups;
+    },
     [items]
   );
   const [activeTab, setActiveTab] = useState<string>(thailysFor(departments[0] ?? "")[0] ?? "All");
@@ -271,11 +316,15 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
   }, [items]);
 
   const thailys = thailysFor(activeDept);
+  // A tab can vanish (e.g. Out of Stock once everything is restocked): fall back to the first one.
+  useEffect(() => {
+    if (thailys.length && !thailys.includes(activeTab)) setActiveTab(thailys[0]);
+  }, [thailys, activeTab]);
   const perThaily = useMemo(() => {
     const m: Record<string, { done: number; total: number }> = {};
     for (const i of items) {
       if (i.department !== activeDept) continue;
-      const e = (m[i.thaily] ??= { done: 0, total: 0 });
+      const e = (m[tabOf(i)] ??= { done: 0, total: 0 });
       e.total++;
       if (i.photoUrl) e.done++;
     }
@@ -291,7 +340,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
     const mx = invMax ? Number(invMax) : null;
     return items.filter((i) => {
       if (i.department !== activeDept) return false;
-      if (i.thaily !== activeTab) return false;
+      if (tabOf(i) !== activeTab) return false;
       if (statusFilter === "done" && !i.photoUrl) return false;
       if (statusFilter === "todo" && i.photoUrl) return false;
       if (colours.size) {
@@ -319,7 +368,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
         ].filter(Boolean).join(" ").toLowerCase();
         const cleanQ = q.replace(/[\s\-_]+/g, "");
         const cleanHay = hay.replace(/[\s\-_]+/g, "");
-        if (!hay.includes(q) && !cleanHay.includes(cleanQ)) return false;
+        if (!hay.includes(q) && !cleanHay.includes(cleanQ) && !fuzzyMatch(q, hay)) return false;
       }
       return true;
     });
@@ -626,7 +675,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
             const c = perThaily[t] ?? { done: 0, total: 0 };
             const dot = c.done === 0 ? "empty" : c.done === c.total ? "" : "partial";
             return (
-              <button key={t} className="tab" role="tab" aria-selected={t === activeTab}
+              <button key={t} className={`tab${t === OUT_OF_STOCK ? " tab-oos" : ""}`} role="tab" aria-selected={t === activeTab}
                 onClick={() => setActiveTab(t)}>
                 <span className={`dot ${dot}`} />
                 {groupLabel(activeDept, t)}
@@ -682,20 +731,28 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
       <main onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd}>
         <div className="grid">
           {shown.length === 0 ? (
-            <div className="empty-grid">No designs match your search or filter.</div>
+            <div className="empty-grid">
+              {activeTab === OUT_OF_STOCK && totalInTab === 0
+                ? `Nothing is out of stock in ${activeDept}.`
+                : "No designs match your search or filter."}
+            </div>
           ) : (
             shown.map((i) => {
               const k = keyOf(i.department, i.thaily, i.sr);
               const busy = busyKey === k;
               const has = Boolean(i.photoUrl);
               const invCode = getInvCode(i);
+              const outOfStock = i.inventory === 0;
               return (
-                <article className="card" key={i.id}>
+                <article className={`card${outOfStock ? " out" : ""}`} key={i.id}>
                   <div className={`shot${busy ? " busy" : ""}`} onClick={() => onShotClick(i)}
                     role="button" tabIndex={0}
                     onKeyDown={(e) => { if (e.key === "Enter") onShotClick(i); }}
                     aria-label={`Serial ${i.sr}${has ? ", view or retake photo" : ", take photo"}`}>
-                    <span className="sr-badge">#{i.sr}</span>
+                    <span className="sr-badge">
+                      {activeTab === OUT_OF_STOCK && `${groupLabel(i.department, i.thaily)} · `}#{i.sr}
+                    </span>
+                    {outOfStock && <span className="oos-badge">Out of stock</span>}
                     <span
                       className={`stat ${has ? "done" : "todo"}`}
                       aria-hidden="true"

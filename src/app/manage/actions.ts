@@ -8,6 +8,31 @@ import { parseWorkbook } from "@/lib/parse-workbook";
 import { extractAndUploadExcelImages } from "@/lib/extract-images";
 import { computePcs } from "@/lib/pcs";
 
+// Postgres rejects an upsert where two rows share the conflict key
+// ("ON CONFLICT DO UPDATE command cannot affect row a second time"), so
+// collapse duplicate (department, thaily, sr) rows — the last one wins.
+function dedupeByKey<T extends { department: string; thaily: string; sr: number }>(rows: T[]): T[] {
+  const byKey = new Map<string, T>();
+  for (const r of rows) {
+    const k = `${r.department}\u0000${r.thaily}\u0000${r.sr}`;
+    byKey.delete(k);
+    byKey.set(k, r);
+  }
+  return [...byKey.values()];
+}
+
+type ExistingItem = {
+  thaily: string;
+  sr: number;
+  size: string | null;
+  colour: string | null;
+  character: string | null;
+  name: string | null;
+  inventory: number | null;
+  uom: string | null;
+  extra: Record<string, string> | null;
+};
+
 export type UnlockState = { ok: boolean; error?: string };
 
 export async function unlock(_prev: UnlockState, formData: FormData): Promise<UnlockState> {
@@ -63,11 +88,53 @@ export async function saveImportedRows(
     }
   }
 
+  let unique = dedupeByKey(rows);
+
+  // Update Stock is quantity-only: for items that already exist, keep their
+  // saved size, name, colour, etc. and change just the stock (and INV code).
+  if (mode === "update") {
+    const groups = [...new Set(unique.map((r) => r.thaily))];
+    const existing = new Map<string, ExistingItem>();
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase
+        .from("rm_item")
+        .select("thaily, sr, size, colour, character, name, inventory, uom, extra")
+        .eq("department", department)
+        .in("thaily", groups)
+        .range(from, from + 999);
+      if (error) return { ok: false, error: error.message };
+      for (const e of (data ?? []) as ExistingItem[]) existing.set(`${e.thaily}\u0000${e.sr}`, e);
+      if (!data || data.length < 1000) break;
+    }
+    unique = unique.map((r) => {
+      const e = existing.get(`${r.thaily}\u0000${r.sr}`);
+      if (!e) return r; // new item: insert as uploaded
+      const size = e.size ?? r.size;
+      const uom = e.uom ?? r.uom;
+      const inventory = r.inventory ?? e.inventory;
+      // Keep saved extra fields (Remark, Brand…); the file only fills ones that
+      // are missing, so re-uploading a sheet can restore a wiped Remark.
+      const extra = { ...r.extra, ...(e.extra ?? {}) };
+      if (r.extra["INV"]) extra["INV"] = r.extra["INV"];
+      return {
+        ...r,
+        size,
+        colour: e.colour ?? r.colour,
+        character: e.character ?? r.character,
+        name: e.name ?? r.name,
+        inventory,
+        uom,
+        qty_pcs: computePcs(uom, inventory, size),
+        extra,
+      };
+    });
+  }
+
   // Upsert in batches of 200
-  for (let i = 0; i < rows.length; i += 200) {
+  for (let i = 0; i < unique.length; i += 200) {
     const { error } = await supabase
       .from("rm_item")
-      .upsert(rows.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
+      .upsert(unique.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
     if (error) return { ok: false, error: error.message };
   }
 
@@ -133,10 +200,11 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
   }
 
   // Upsert in batches; never overwrite an existing photo.
-  for (let i = 0; i < rows.length; i += 200) {
+  const unique = dedupeByKey(rows);
+  for (let i = 0; i < unique.length; i += 200) {
     const { error } = await supabase
       .from("rm_item")
-      .upsert(rows.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
+      .upsert(unique.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
     if (error) return { ok: false, error: error.message };
   }
 
