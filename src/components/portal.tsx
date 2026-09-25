@@ -122,7 +122,8 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
       const inDept = (items ?? []).filter((i) => i.department === dept);
       const groups = [...new Set(inDept.map((i) => i.thaily).filter(Boolean))]
         .sort((a, b) => (Number(a) - Number(b)) || (a || "").localeCompare(b || ""));
-      return inDept.some(isOutOfStock) ? [...groups, OUT_OF_STOCK] : groups;
+      // Every department always gets an Out of Stock tab, even when it's empty.
+      return inDept.length ? [...groups, OUT_OF_STOCK] : groups;
     },
     [items]
   );
@@ -730,7 +731,11 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
       <main onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd}>
         <div className="grid">
           {shown.length === 0 ? (
-            <div className="empty-grid">No designs match your search or filter.</div>
+            <div className="empty-grid">
+              {activeTab === OUT_OF_STOCK && totalInTab === 0
+                ? `Nothing is out of stock in ${activeDept}.`
+                : "No designs match your search or filter."}
+            </div>
           ) : (
             shown.map((i) => {
               const k = keyOf(i.department, i.thaily, i.sr);
