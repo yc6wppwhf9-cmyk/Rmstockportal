@@ -34,3 +34,27 @@ export async function fetchAllItems(
   }
   return out;
 }
+
+/**
+ * Every distinct department name, paging past the per-request row cap so
+ * departments that sort after the first 1000 rows aren't dropped.
+ */
+export async function fetchDepartments(sb: SupabaseClient): Promise<string[]> {
+  const PAGE = 1000;
+  let from = 0;
+  const seen = new Set<string>();
+  for (;;) {
+    const { data, error } = await sb
+      .from("rm_item")
+      .select("department")
+      .order("department", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as { department: string | null }[];
+    for (const r of rows) if (r.department) seen.add(r.department);
+    if (rows.length < PAGE) break;
+    from += PAGE;
+  }
+  return [...seen];
+}

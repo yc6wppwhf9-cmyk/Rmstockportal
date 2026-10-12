@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { isConfigured, readClient } from "@/lib/supabase";
+import { fetchDepartments } from "@/lib/fetch-items";
 import { manageConfigured, isUnlocked } from "@/lib/manage";
 import { ManageClient } from "./manage-client";
 
@@ -13,13 +14,7 @@ export default async function ManagePage() {
   const DEFAULT_DEPTS = ["Digital Print", "Runner", "Labels"];
   let departments: string[] = DEFAULT_DEPTS;
   if (configured && unlocked) {
-    const supabase = readClient();
-    const { data } = await supabase
-      .from("rm_item")
-      .select("department")
-      .order("department", { ascending: true })
-      .limit(5000);
-    const fromDb = (data ?? []).map((r: { department: string }) => r.department).filter(Boolean);
+    const fromDb = await fetchDepartments(readClient()).catch(() => [] as string[]);
     departments = [...new Set([...DEFAULT_DEPTS, ...fromDb])].sort((a, b) => a.localeCompare(b));
   }
 
