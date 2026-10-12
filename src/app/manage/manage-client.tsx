@@ -37,10 +37,12 @@ export function ManageClient({
   unlocked,
   gated,
   departments,
+  groups,
 }: {
   unlocked: boolean;
   gated: boolean;
   departments: string[];
+  groups: Record<string, string[]>;
 }) {
   const [activeTab, setActiveTab] = useState<"import" | "update_stock" | "add" | "export">("import");
 
@@ -78,9 +80,9 @@ export function ManageClient({
         </button>
       </div>
 
-      {activeTab === "import" && <ImportPanel departments={departments} />}
-      {activeTab === "update_stock" && <UpdateStockPanel departments={departments} />}
-      {activeTab === "add" && <AddItemPanel departments={departments} />}
+      {activeTab === "import" && <ImportPanel departments={departments} groups={groups} />}
+      {activeTab === "update_stock" && <UpdateStockPanel departments={departments} groups={groups} />}
+      {activeTab === "add" && <AddItemPanel departments={departments} groups={groups} />}
       {activeTab === "export" && <ExportPanel departments={departments} />}
 
       {gated && (
@@ -156,10 +158,78 @@ function DepartmentField({
   );
 }
 
+/* ── Group (Thaily) picker ────────────────────────── */
+const FROM_FILE = "";
+const groupLabel = (g: string) => (/^\d+$/.test(g) ? `Thaily ${g}` : g);
+
+/**
+ * Sub-category within a department (Thaily 1/2/3, Jeevika…). For uploads the
+ * default "" keeps whatever the file says (sheet name or Thaily column);
+ * picking a group puts every row of the file into that group.
+ */
+function GroupField({
+  groups,
+  value,
+  onChange,
+  id,
+  fromFile,
+  disabled,
+}: {
+  groups: string[];
+  value: string;
+  onChange: (v: string) => void;
+  id: string;
+  fromFile?: boolean;
+  disabled?: boolean;
+}) {
+  const known = groups.includes(value) || (fromFile && value === FROM_FILE);
+  const [typing, setTyping] = useState(!known);
+  const mode = typing ? NEW : value;
+  return (
+    <div className="fld full">
+      <label htmlFor={id}>Thaily / Group</label>
+      <select
+        id={id}
+        value={mode}
+        disabled={disabled}
+        onChange={(e) => {
+          const v = e.target.value;
+          setTyping(v === NEW);
+          onChange(v === NEW ? "" : v);
+        }}
+      >
+        {fromFile && <option value={FROM_FILE}>As in the file (sheet name / Thaily column)</option>}
+        {groups.map((g) => <option key={g} value={g}>{groupLabel(g)}</option>)}
+        <option value={NEW}>➕ New thaily / group…</option>
+      </select>
+      {typing && (
+        <input
+          style={{ marginTop: 8 }}
+          placeholder="e.g. 4 or Jeevika"
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value.trim())}
+        />
+      )}
+      {fromFile && value !== FROM_FILE && (
+        <p className="hint-note">Every row in the file will be saved under {groupLabel(value)}.</p>
+      )}
+    </div>
+  );
+}
+
+/** Put every parsed row into the chosen group (no-op for "as in the file"). */
+function applyGroup<T extends { thaily: string }>(rows: T[], group: string): T[] {
+  if (group) for (const r of rows) r.thaily = group;
+  return rows;
+}
+
 /* ── Import New Items (Append) ────────────────────── */
-function ImportPanel({ departments }: { departments: string[] }) {
+function ImportPanel({ departments, groups }: { departments: string[]; groups: Record<string, string[]> }) {
   const router = useRouter();
-  const [dept, setDept] = useState<string>(departments[0] ?? "");
+  const [dept, setDeptRaw] = useState<string>(departments[0] ?? "");
+  const [group, setGroup] = useState<string>(FROM_FILE);
+  const setDept = (d: string) => { setDeptRaw(d); setGroup(FROM_FILE); };
   const [uploadPhotos, setUploadPhotos] = useState(true);
   const [pending, setPending] = useState(false);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
@@ -187,7 +257,7 @@ function ImportPanel({ departments }: { departments: string[] }) {
       const arrayBuffer = await file.arrayBuffer();
 
       setProgressMsg("Parsing spreadsheet data...");
-      const rows = parseWorkbook(arrayBuffer, dept);
+      const rows = applyGroup(parseWorkbook(arrayBuffer, dept), group);
       if (!rows || rows.length === 0) {
         setPending(false);
         setProgressMsg(null);
@@ -280,6 +350,10 @@ function ImportPanel({ departments }: { departments: string[] }) {
       <div className="form-grid">
         <DepartmentField departments={departments} value={dept} onChange={setDept} id="imp-dept" />
         <input type="hidden" name="department" value={dept} />
+        {dept && (
+          <GroupField key={dept} groups={groups[dept] ?? []} value={group} onChange={setGroup}
+            id="imp-group" fromFile disabled={pending} />
+        )}
 
         <div className="fld full">
           <label htmlFor="imp-file">Excel file (.xlsx with or without photos)</label>
@@ -333,9 +407,11 @@ function ImportPanel({ departments }: { departments: string[] }) {
 }
 
 /* ── Update Existing Stock from Excel ─────────────── */
-function UpdateStockPanel({ departments }: { departments: string[] }) {
+function UpdateStockPanel({ departments, groups }: { departments: string[]; groups: Record<string, string[]> }) {
   const router = useRouter();
-  const [dept, setDept] = useState<string>(departments[0] ?? "");
+  const [dept, setDeptRaw] = useState<string>(departments[0] ?? "");
+  const [group, setGroup] = useState<string>(FROM_FILE);
+  const setDept = (d: string) => { setDeptRaw(d); setGroup(FROM_FILE); };
   const [pending, setPending] = useState(false);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [state, setState] = useState<ImportState>(null);
@@ -362,7 +438,7 @@ function UpdateStockPanel({ departments }: { departments: string[] }) {
       const arrayBuffer = await file.arrayBuffer();
 
       setProgressMsg("Parsing spreadsheet stock data...");
-      const rows = parseWorkbook(arrayBuffer, dept);
+      const rows = applyGroup(parseWorkbook(arrayBuffer, dept), group);
       if (!rows || rows.length === 0) {
         setPending(false);
         setProgressMsg(null);
@@ -412,6 +488,10 @@ function UpdateStockPanel({ departments }: { departments: string[] }) {
       <div className="form-grid">
         <DepartmentField departments={departments} value={dept} onChange={setDept} id="upd-dept" />
         <input type="hidden" name="department" value={dept} />
+        {dept && (
+          <GroupField key={dept} groups={groups[dept] ?? []} value={group} onChange={setGroup}
+            id="upd-group" fromFile disabled={pending} />
+        )}
 
         <div className="fld full">
           <label htmlFor="upd-file">Stock Update Excel file (.xlsx)</label>
@@ -471,9 +551,12 @@ function ExportPanel({ departments }: { departments: string[] }) {
 }
 
 /* ── Add one item ─────────────────────────────────── */
-function AddItemPanel({ departments }: { departments: string[] }) {
+function AddItemPanel({ departments, groups }: { departments: string[]; groups: Record<string, string[]> }) {
   const router = useRouter();
-  const [dept, setDept] = useState<string>(departments[0] ?? "");
+  const firstGroup = (d: string) => groups[d]?.[0] ?? "All";
+  const [dept, setDeptRaw] = useState<string>(departments[0] ?? "");
+  const [group, setGroup] = useState<string>(firstGroup(departments[0] ?? ""));
+  const setDept = (d: string) => { setDeptRaw(d); setGroup(firstGroup(d)); };
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [cam, setCam] = useState(false);
   const [pending, setPending] = useState(false);
@@ -544,8 +627,10 @@ function AddItemPanel({ departments }: { departments: string[] }) {
           <DepartmentField departments={departments} value={dept} onChange={setDept} id="add-dept" />
           <input type="hidden" name="department" value={dept} />
 
-          <div className="fld"><label>Group / Thaily</label>
-            <input name="thaily" placeholder="e.g. 1 or All" defaultValue="All" disabled={!on} /></div>
+          {on && (
+            <GroupField key={dept} groups={groups[dept] ?? []} value={group} onChange={setGroup} id="add-group" />
+          )}
+          <input type="hidden" name="thaily" value={group || "All"} />
           <div className="fld"><label>Serial no *</label>
             <input name="sr" type="number" min={0} placeholder="e.g. 12" disabled={!on} /></div>
 
