@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { readClient, isConfigured } from "@/lib/supabase";
 import { fetchAllItems } from "@/lib/fetch-items";
+import { isMeter } from "@/lib/pcs";
 import type { RmItem } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -73,6 +74,9 @@ export async function GET(req: Request) {
 
   for (const [d, items] of byDept) {
     const ws = wb.addWorksheet(sheetName(d));
+    // Qty (Pcs) only means something for metre stock (converted to pieces);
+    // for piece stock it would just repeat Inventory, so leave it out.
+    const hasMeter = items.some((it) => isMeter(it.uom));
     ws.columns = [
       { header: "Group", key: "thaily", width: 10 },
       { header: "SR", key: "sr", width: 6 },
@@ -83,7 +87,7 @@ export async function GET(req: Request) {
       { header: "Colour", key: "colour", width: 12 },
       { header: "Inventory", key: "inv", width: 12 },
       { header: "UOM", key: "uom", width: 8 },
-      { header: "Qty (Pcs)", key: "pcs", width: 12 },
+      ...(hasMeter ? [{ header: "Qty (Pcs)", key: "pcs", width: 12 }] : []),
       { header: "INV Code", key: "invcode", width: 14 },
     ];
     const head = ws.getRow(1);
@@ -103,7 +107,7 @@ export async function GET(req: Request) {
         colour: it.colour ?? "",
         inv: it.inventory ?? "",
         uom: it.uom ?? "",
-        pcs: it.qty_pcs ?? "",
+        pcs: isMeter(it.uom) ? it.qty_pcs ?? "" : "",
         invcode: invCode,
       });
     }
