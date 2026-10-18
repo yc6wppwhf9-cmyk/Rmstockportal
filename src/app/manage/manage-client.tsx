@@ -2,12 +2,12 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { unlock, importWorkbook, addItem, saveImportedRows, type UnlockState, type ImportState } from "./actions";
+import { unlock, importWorkbook, addItem, saveImportedRows, itemsWithoutPhoto, type UnlockState, type ImportState } from "./actions";
 import { uploadPhoto } from "@/app/actions";
 import { CameraModal } from "@/components/camera";
 import { computePcs, isMeter, sizeProduct } from "@/lib/pcs";
 import { parseWorkbook } from "@/lib/parse-workbook";
-import { extractExcelImagesClient } from "@/lib/extract-images-client";
+import { extractExcelImagesClient, type ClientExtractedImage } from "@/lib/extract-images-client";
 
 /** Downscale an image before upload (bounds size for camera and gallery). */
 function downscale(file: Blob, maxDim = 1100, quality = 0.75): Promise<Blob> {
@@ -224,14 +224,81 @@ function applyGroup<T extends { thaily: string }>(rows: T[], group: string): T[]
   return rows;
 }
 
+/**
+ * Photos embedded in the workbook, matched to the saved rows: the chosen group
+ * (if any) overrides the sheet's, and append-mode SR offsets are applied.
+ */
+async function photosFromWorkbook(
+  buf: ArrayBuffer,
+  dept: string,
+  group: string,
+  srOffsets?: Record<string, number>
+): Promise<ClientExtractedImage[]> {
+  const imgs = await extractExcelImagesClient(buf, dept);
+  return imgs.map((img) => {
+    const thaily = group || img.thaily;
+    return { ...img, thaily, sr: img.sr + (srOffsets?.[thaily] ?? 0) };
+  });
+}
+
+/**
+ * Upload photos a few at a time, retrying each failure twice. Returns how many
+ * were saved and "Thaily · SR" labels for any that still failed.
+ */
+async function uploadPhotos(
+  imgs: ClientExtractedImage[],
+  onProgress: (done: number, total: number) => void
+): Promise<{ saved: number; failed: string[] }> {
+  const CONCURRENCY = 4;
+  let saved = 0, done = 0;
+  const failed: string[] = [];
+  const one = async (img: ClientExtractedImage) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const pf = new FormData();
+        pf.append("department", img.department);
+        pf.append("thaily", img.thaily);
+        pf.append("sr", String(img.sr));
+        pf.append("photo", new File([img.blob], `photo.${img.extension}`, { type: img.blob.type }));
+        const res = await uploadPhoto(pf);
+        if (res.ok) { saved++; return; }
+      } catch {
+        /* retry below */
+      }
+      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+    }
+    failed.push(`${groupLabel(img.thaily)} · SR ${img.sr}`);
+  };
+  for (let i = 0; i < imgs.length; i += CONCURRENCY) {
+    await Promise.all(imgs.slice(i, i + CONCURRENCY).map(async (img) => {
+      await one(img);
+      onProgress(++done, imgs.length);
+    }));
+  }
+  return { saved, failed };
+}
+
+/** Ask before leaving the page while photos are still uploading. */
+function useLeaveWarning(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [active]);
+}
+
+const UPLOAD_HINT = "Keep this page open until it finishes — photos upload from this device.";
+
 /* ── Import New Items (Append) ────────────────────── */
 function ImportPanel({ departments, groups }: { departments: string[]; groups: Record<string, string[]> }) {
   const router = useRouter();
   const [dept, setDeptRaw] = useState<string>(departments[0] ?? "");
   const [group, setGroup] = useState<string>(FROM_FILE);
   const setDept = (d: string) => { setDeptRaw(d); setGroup(FROM_FILE); };
-  const [uploadPhotos, setUploadPhotos] = useState(true);
+  const [withPhotos, setWithPhotos] = useState(true);
   const [pending, setPending] = useState(false);
+  useLeaveWarning(pending);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [state, setState] = useState<ImportState>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -275,41 +342,17 @@ function ImportPanel({ departments, groups }: { departments: string[]; groups: R
       }
 
       let photosCount = 0;
-      if (uploadPhotos) {
+      let photosFailed: string[] = [];
+      if (withPhotos) {
         setProgressMsg("Checking for embedded photos in Excel...");
         try {
-          const extractedImages = await extractExcelImagesClient(arrayBuffer, dept, saveRes.srOffsets);
-          if (extractedImages.length > 0) {
-            const totalPhotos = extractedImages.length;
-            const CONCURRENCY = 4;
-            let donePhotos = 0;
-
-            setProgressMsg(`Found ${totalPhotos} photo(s). Uploading photos: 0 / ${totalPhotos} (0%)...`);
-
-            for (let i = 0; i < extractedImages.length; i += CONCURRENCY) {
-              const chunk = extractedImages.slice(i, i + CONCURRENCY);
-              await Promise.all(
-                chunk.map(async (img) => {
-                  try {
-                    const pf = new FormData();
-                    pf.append("department", img.department);
-                    pf.append("thaily", img.thaily);
-                    pf.append("sr", String(img.sr));
-                    pf.append("photo", new File([img.blob], `photo.${img.extension}`, { type: img.blob.type }));
-                    const upRes = await uploadPhoto(pf);
-                    if (upRes.ok) {
-                      photosCount++;
-                    }
-                  } catch {
-                    /* continue on single photo error */
-                  } finally {
-                    donePhotos++;
-                    const pct = Math.round((donePhotos / totalPhotos) * 100);
-                    setProgressMsg(`Uploading photos: ${donePhotos} / ${totalPhotos} (${pct}%)...`);
-                  }
-                })
-              );
-            }
+          const imgs = await photosFromWorkbook(arrayBuffer, dept, group, saveRes.srOffsets);
+          if (imgs.length > 0) {
+            setProgressMsg(`Found ${imgs.length} photo(s). Uploading 0 / ${imgs.length}… ${UPLOAD_HINT}`);
+            const res = await uploadPhotos(imgs, (d, t) =>
+              setProgressMsg(`Uploading photos: ${d} / ${t} (${Math.round((d / t) * 100)}%)… ${UPLOAD_HINT}`));
+            photosCount = res.saved;
+            photosFailed = res.failed;
           }
         } catch (err) {
           console.error("Photo extraction error:", err);
@@ -324,6 +367,7 @@ function ImportPanel({ departments, groups }: { departments: string[]; groups: R
         department: saveRes.department,
         groups: saveRes.groups,
         photos: photosCount,
+        photosFailed,
       });
 
       if (formRef.current) {
@@ -374,8 +418,8 @@ function ImportPanel({ departments, groups }: { departments: string[]; groups: R
           <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, textTransform: "none", color: "var(--ink)", fontWeight: 500 }}>
             <input
               type="checkbox"
-              checked={uploadPhotos}
-              onChange={(e) => setUploadPhotos(e.target.checked)}
+              checked={withPhotos}
+              onChange={(e) => setWithPhotos(e.target.checked)}
               disabled={pending}
             />
             <span>Extract & upload embedded photos from Excel</span>
@@ -397,6 +441,12 @@ function ImportPanel({ departments, groups }: { departments: string[]; groups: R
           {state.photos ? ` with ${state.photos} photo(s) uploaded.` : "."}
         </div>
       )}
+      {state && state.ok && state.photosFailed && state.photosFailed.length > 0 && (
+        <div className="msg err">
+          {state.photosFailed.length} photo(s) couldn’t be uploaded: {state.photosFailed.join(", ")}.
+          Upload the same file again in “Update Stock” with “Add photos for items that have none” ticked to fill them in.
+        </div>
+      )}
 
       <button className="btn primary block" type="submit" disabled={!dept || pending}>
         {pending ? (progressMsg ?? "Uploading…") : "Upload Excel"}
@@ -412,7 +462,9 @@ function UpdateStockPanel({ departments, groups }: { departments: string[]; grou
   const [dept, setDeptRaw] = useState<string>(departments[0] ?? "");
   const [group, setGroup] = useState<string>(FROM_FILE);
   const setDept = (d: string) => { setDeptRaw(d); setGroup(FROM_FILE); };
+  const [addMissing, setAddMissing] = useState(true);
   const [pending, setPending] = useState(false);
+  useLeaveWarning(pending);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [state, setState] = useState<ImportState>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -455,6 +507,30 @@ function UpdateStockPanel({ departments, groups }: { departments: string[]; grou
         return;
       }
 
+      // Fill in photos only for items that still have none; existing photos stay.
+      let photosCount = 0;
+      let photosFailed: string[] = [];
+      if (addMissing) {
+        setProgressMsg("Checking for items without a photo...");
+        try {
+          const missing = await itemsWithoutPhoto(dept, saveRes.groups);
+          if (missing.ok && missing.keys.length > 0) {
+            const need = new Set(missing.keys);
+            const imgs = (await photosFromWorkbook(arrayBuffer, dept, group))
+              .filter((img) => need.has(`${img.thaily}\u0000${img.sr}`));
+            if (imgs.length > 0) {
+              setProgressMsg(`Adding ${imgs.length} missing photo(s): 0 / ${imgs.length}… ${UPLOAD_HINT}`);
+              const res = await uploadPhotos(imgs, (d, t) =>
+                setProgressMsg(`Adding missing photos: ${d} / ${t} (${Math.round((d / t) * 100)}%)… ${UPLOAD_HINT}`));
+              photosCount = res.saved;
+              photosFailed = res.failed;
+            }
+          }
+        } catch (err) {
+          console.error("Photo extraction error:", err);
+        }
+      }
+
       setPending(false);
       setProgressMsg(null);
       setState({
@@ -462,6 +538,8 @@ function UpdateStockPanel({ departments, groups }: { departments: string[]; grou
         imported: saveRes.imported,
         department: saveRes.department,
         groups: saveRes.groups,
+        photos: photosCount,
+        photosFailed,
       });
 
       if (formRef.current) {
@@ -507,6 +585,18 @@ function UpdateStockPanel({ departments, groups }: { departments: string[]; grou
             />
           </div>
         </div>
+
+        <div className="fld full">
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, textTransform: "none", color: "var(--ink)", fontWeight: 500 }}>
+            <input
+              type="checkbox"
+              checked={addMissing}
+              onChange={(e) => setAddMissing(e.target.checked)}
+              disabled={pending}
+            />
+            <span>Add photos for items that have none (from photos in the file; existing photos are kept)</span>
+          </label>
+        </div>
       </div>
 
       {progressMsg && (
@@ -520,6 +610,13 @@ function UpdateStockPanel({ departments, groups }: { departments: string[]; grou
         <div className="msg ok">
           Successfully updated stock for {state.imported} item(s) in “{state.department}” ({state.groups.length} group
           {state.groups.length === 1 ? "" : "s"}: {state.groups.join(", ")})
+          {state.photos ? ` and added ${state.photos} missing photo(s).` : "."}
+        </div>
+      )}
+      {state && state.ok && state.photosFailed && state.photosFailed.length > 0 && (
+        <div className="msg err">
+          {state.photosFailed.length} photo(s) couldn’t be uploaded: {state.photosFailed.join(", ")}.
+          Upload the same file again in “Update Stock” with “Add photos for items that have none” ticked to fill them in.
         </div>
       )}
 

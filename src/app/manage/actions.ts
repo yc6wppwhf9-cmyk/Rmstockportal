@@ -145,7 +145,7 @@ export async function saveImportedRows(
 }
 
 export type ImportState =
-  | { ok: true; imported: number; department: string; groups: string[]; photos?: number }
+  | { ok: true; imported: number; department: string; groups: string[]; photos?: number; photosFailed?: string[] }
   | { ok: false; error: string }
   | null;
 
@@ -271,4 +271,36 @@ export async function addItem(formData: FormData): Promise<AddState> {
   revalidatePath("/");
   revalidatePath("/manage");
   return { ok: true };
+}
+
+/**
+ * Items in the given groups of a department that have no photo yet, as
+ * "thaily\u0000sr" keys. Lets Update Stock fill in photos an earlier upload
+ * missed without replacing photos that are already there.
+ */
+export async function itemsWithoutPhoto(
+  department: string,
+  groups: string[]
+): Promise<{ ok: true; keys: string[] } | { ok: false; error: string }> {
+  if (!(await isUnlocked())) return { ok: false, error: "Enter the passcode first." };
+  if (!department || groups.length === 0) return { ok: true, keys: [] };
+
+  let supabase;
+  try { supabase = writeClient(); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
+
+  const keys: string[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from("rm_item")
+      .select("thaily, sr")
+      .eq("department", department)
+      .in("thaily", groups)
+      .is("photo_path", null)
+      .order("id", { ascending: true })
+      .range(from, from + 999);
+    if (error) return { ok: false, error: error.message };
+    for (const r of (data ?? []) as { thaily: string; sr: number }[]) keys.push(`${r.thaily}\u0000${r.sr}`);
+    if (!data || data.length < 1000) break;
+  }
+  return { ok: true, keys };
 }

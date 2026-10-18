@@ -7,6 +7,21 @@ function safe(seg: string): string {
   return seg.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
+/**
+ * Plain value of an ExcelJS cell: a formula cell gives its calculated result
+ * (e.g. an SR column built with =COUNTA(...)), rich text gives its text.
+ */
+function cellValue(v: ExcelJS.CellValue): string | number | null {
+  if (v == null) return null;
+  if (typeof v === "number" || typeof v === "string") return v;
+  if (typeof v === "object") {
+    if ("result" in v) return cellValue(v.result as ExcelJS.CellValue);
+    if ("richText" in v) return v.richText.map((t) => t.text).join("");
+    if ("text" in v) return String(v.text);
+  }
+  return String(v);
+}
+
 export type ExtractedImage = {
   department: string;
   thaily: string;
@@ -47,7 +62,7 @@ export async function extractAndUploadExcelImages(
     let groupColIdx: number | null = null;
 
     headerRow.eachCell((cell, colNumber) => {
-      const h = String(cell.value ?? "").trim().toLowerCase();
+      const h = String(cellValue(cell.value) ?? "").trim().toLowerCase();
       if (SR_SYNONYMS.includes(h)) {
         srColIdx = colNumber;
       } else if (GROUP_SYNONYMS.includes(h)) {
@@ -70,14 +85,14 @@ export async function extractAndUploadExcelImages(
       if (rowIdx <= 1) continue;
 
       let row = ws.getRow(rowIdx);
-      let srVal = row.getCell(srColIdx).value;
+      let srVal = cellValue(row.getCell(srColIdx).value);
 
       // Fallback check if top-left or adjacent row contains the SR number
       if (srVal == null || srVal === "") {
         const altIdx = Math.floor(tlRow) + 1;
         if (altIdx > 1) {
           const altRow = ws.getRow(altIdx);
-          const altVal = altRow.getCell(srColIdx).value;
+          const altVal = cellValue(altRow.getCell(srColIdx).value);
           if (altVal != null && altVal !== "") {
             rowIdx = altIdx;
             row = altRow;
@@ -92,7 +107,7 @@ export async function extractAndUploadExcelImages(
 
       let thaily = sheetGroup;
       if (groupColIdx !== null) {
-        const gVal = row.getCell(groupColIdx).value;
+        const gVal = cellValue(row.getCell(groupColIdx).value);
         if (gVal != null && String(gVal).trim() !== "") {
           thaily = normGroup(String(gVal).trim());
         }
