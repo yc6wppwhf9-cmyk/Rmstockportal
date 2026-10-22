@@ -129,7 +129,9 @@ async function ask<T>(
   // The catalogue only changes when stock is edited, so cache it.
   if (catalogue) system.push({ type: "text", text: catalogue, cache_control: { type: "ephemeral" } });
 
-  const res = await sb.beta.messages.create({
+  let res: Anthropic.Beta.BetaMessage;
+  try {
+    res = await sb.beta.messages.create({
     model: MODEL,
     max_tokens: 16000,
     betas: ["server-side-fallback-2026-07-01"],
@@ -137,7 +139,15 @@ async function ask<T>(
     output_config: { effort, format: { type: "json_schema", schema } },
     system,
     messages: [{ role: "user", content }],
-  });
+    });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error("The AI key on the server (ANTHROPIC_API_KEY) is not valid.");
+    if (e instanceof Anthropic.PermissionDeniedError) throw new Error("The AI key doesn't have access to this model.");
+    if (e instanceof Anthropic.RateLimitError) throw new Error("Too many AI requests at once. Wait a minute and retry.");
+    if (e instanceof Anthropic.BadRequestError && /credit|billing/i.test(e.message)) throw new Error("The Anthropic account is out of credit.");
+    if (e instanceof Anthropic.APIError) throw new Error(`AI request failed (${e.status ?? "network"}). Try again.`);
+    throw e;
+  }
 
   if (res.stop_reason === "refusal") throw new Error("The AI declined this photo. Try a different photo.");
   if (res.stop_reason === "max_tokens") throw new Error("The AI reply was cut off. Try again.");
