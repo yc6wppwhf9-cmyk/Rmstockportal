@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { suggestDesign, type DesignState, type DesignItem } from "./actions";
 import { downscale } from "@/lib/downscale";
+import { BulkClient } from "./bulk-client";
 
 const CATS = ["Digital Print", "Labels", "Runner"] as const;
 type Cat = (typeof CATS)[number];
@@ -21,6 +22,25 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 export function DesignClient() {
+  const [mode, setMode] = useState<"single" | "bulk">("single");
+  return (
+    <div className="panels" style={{ maxWidth: 1100 }}>
+      <div className="manage-tabs">
+        <button type="button" className={`manage-tab ${mode === "single" ? "active" : ""}`} onClick={() => setMode("single")}>
+          📷 Single photo
+        </button>
+        <button type="button" className={`manage-tab ${mode === "bulk" ? "active" : ""}`} onClick={() => setMode("bulk")}>
+          📊 Excel of bags
+        </button>
+      </div>
+      {/* keep both mounted so switching tabs doesn't lose results */}
+      <div style={{ display: mode === "single" ? "contents" : "none" }}><SingleDesign /></div>
+      <div style={{ display: mode === "bulk" ? "contents" : "none" }}><BulkClient /></div>
+    </div>
+  );
+}
+
+function SingleDesign() {
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
@@ -113,7 +133,7 @@ export function DesignClient() {
   };
 
   return (
-    <div className="panels" style={{ maxWidth: 1100 }}>
+    <>
       <div className="panel">
         <h2>Upload a bag photo</h2>
         <p className="sub">
@@ -224,6 +244,6 @@ export function DesignClient() {
           )}
         </div>
       ))}
-    </div>
+    </>
   );
 }
