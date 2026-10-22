@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { isConfigured, readClient } from "@/lib/supabase";
-import { fetchDepartments } from "@/lib/fetch-items";
+import { fetchDepartmentGroups } from "@/lib/fetch-items";
 import { manageConfigured, isUnlocked } from "@/lib/manage";
 import { ManageClient } from "./manage-client";
 
@@ -13,8 +13,10 @@ export default async function ManagePage() {
 
   const DEFAULT_DEPTS = ["Digital Print", "Runner", "Labels"];
   let departments: string[] = DEFAULT_DEPTS;
+  let groups: Record<string, string[]> = {};
   if (configured && unlocked) {
-    const fromDb = await fetchDepartments(readClient()).catch(() => [] as string[]);
+    groups = await fetchDepartmentGroups(readClient()).catch(() => ({}));
+    const fromDb = Object.keys(groups);
     departments = [...new Set([...DEFAULT_DEPTS, ...fromDb])].sort((a, b) => a.localeCompare(b));
   }
 
@@ -33,6 +35,7 @@ export default async function ManagePage() {
               </div>
             </Link>
           <div className="head-right">
+            <Link href="/design" className="btn">Design from photo</Link>
             <Link href="/" className="btn">View stock</Link>
           </div>
         </div>
@@ -41,7 +44,7 @@ export default async function ManagePage() {
         {!configured ? (
           <p className="empty-grid">Connect Supabase first (see the home page).</p>
         ) : (
-          <ManageClient unlocked={unlocked} gated={gated} departments={departments} />
+          <ManageClient unlocked={unlocked} gated={gated} departments={departments} groups={groups} />
         )}
       </main>
     </>

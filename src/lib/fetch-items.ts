@@ -36,25 +36,40 @@ export async function fetchAllItems(
 }
 
 /**
- * Every distinct department name, paging past the per-request row cap so
- * departments that sort after the first 1000 rows aren't dropped.
+ * Every department with its groups (Thaily), paging past the per-request row
+ * cap so departments that sort after the first 1000 rows aren't dropped.
  */
-export async function fetchDepartments(sb: SupabaseClient): Promise<string[]> {
+export async function fetchDepartmentGroups(sb: SupabaseClient): Promise<Record<string, string[]>> {
   const PAGE = 1000;
   let from = 0;
-  const seen = new Set<string>();
+  const seen = new Map<string, Set<string>>();
   for (;;) {
     const { data, error } = await sb
       .from("rm_item")
-      .select("department")
+      .select("department, thaily")
       .order("department", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw error;
-    const rows = (data ?? []) as { department: string | null }[];
-    for (const r of rows) if (r.department) seen.add(r.department);
+    const rows = (data ?? []) as { department: string | null; thaily: string | null }[];
+    for (const r of rows) {
+      if (!r.department) continue;
+      const set = seen.get(r.department) ?? new Set<string>();
+      if (r.thaily) set.add(r.thaily);
+      seen.set(r.department, set);
+    }
     if (rows.length < PAGE) break;
     from += PAGE;
   }
-  return [...seen];
+  const out: Record<string, string[]> = {};
+  for (const [d, set] of seen) out[d] = [...set].sort(compareGroups);
+  return out;
+}
+
+/** Numeric groups first in number order ("1", "2", "10"), then names A–Z. */
+export function compareGroups(a: string, b: string): number {
+  const na = /^\d+$/.test(a), nb = /^\d+$/.test(b);
+  if (na && nb) return Number(a) - Number(b);
+  if (na !== nb) return na ? -1 : 1;
+  return a.localeCompare(b);
 }
