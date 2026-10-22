@@ -9,6 +9,7 @@
     "seed": "node scripts/import-xlsx.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.1.0",
     "@supabase/supabase-js": "^2.45.4",
     "exceljs": "^4.4.0",
     "next": "^15.5.25",
