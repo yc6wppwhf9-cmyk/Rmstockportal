@@ -16,7 +16,8 @@ function enc(publicId: string): string {
 // A small, cell-sized rendition keeps the download light and fast.
 function thumbUrl(publicId: string): string | null {
   if (!CLOUD) return null;
-  return `https://res.cloudinary.com/${CLOUD}/image/upload/w_180,h_220,c_fit,q_auto,f_jpg/${enc(publicId)}`;
+  // Padded to a square so it fills the photo cell without stretching.
+  return `https://res.cloudinary.com/${CLOUD}/image/upload/w_200,h_200,c_pad,b_white,q_auto,f_jpg/${enc(publicId)}`;
 }
 // Full-size delivery URL for the clickable column.
 function fullUrl(publicId: string): string {
@@ -30,6 +31,13 @@ function slug(s: string): string {
 function sheetName(s: string): string {
   return (s.replace(/[[\]:*?/\\]/g, " ").trim() || "Sheet").slice(0, 31);
 }
+
+const INV_KEYS = ["INV", "inv", "Inv", "INV No", "INV Code"];
+// Internal bookkeeping fields that shouldn't appear as columns.
+const PHOTO_COL_WIDTH = 18;
+const PHOTO_ROW_HEIGHT = 100;
+const HIDDEN_EXTRA = new Set(["Qty (Pcs)", "Updated"]);
+const EXTRA_ORDER = ["Godown", "Brand", "Colour", "Remarks"];
 
 async function mapLimit<T>(items: T[], limit: number, fn: (t: T, i: number) => Promise<void>) {
   let i = 0;
@@ -73,46 +81,55 @@ export async function GET(req: Request) {
   if (byDept.size === 0) byDept.set(dept || "RM Stock", []);
 
   for (const [d, items] of byDept) {
-    const ws = wb.addWorksheet(sheetName(d));
-    // Qty (Pcs) only means something for metre stock (converted to pieces);
-    // for piece stock it would just repeat Inventory, so leave it out.
-    const hasMeter = items.some((it) => isMeter(it.uom));
-    ws.columns = [
-      { header: "Group", key: "thaily", width: 10 },
-      { header: "SR", key: "sr", width: 6 },
-      { header: "Photo", key: "img", width: 18 },
-      { header: "Item Name", key: "name", width: 28 },
-      { header: "Design", key: "character", width: 18 },
-      { header: "Size", key: "size", width: 12 },
-      { header: "Colour", key: "colour", width: 12 },
-      { header: "Inventory", key: "inv", width: 12 },
-      { header: "UOM", key: "uom", width: 8 },
-      ...(hasMeter ? [{ header: "Qty (Pcs)", key: "pcs", width: 12 }] : []),
-      { header: "INV Code", key: "invcode", width: 14 },
+    const ws = wb.addWorksheet(sheetName(d), { views: [{ state: "frozen", ySplit: 1 }] });
+    const ex = (it: RmItem) => (it.extra ?? {}) as Record<string, string>;
+    const filled = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== "";
+
+    // Columns: only the ones this department actually uses. Group only when
+    // there is more than one; Qty (Pcs) only for metre stock (for piece stock
+    // it would just repeat Inventory).
+    type Col = { header: string; width: number; get: (it: RmItem) => unknown };
+    const base: (Col & { always?: boolean })[] = [
+      { header: "Group", width: 10, get: (it) => it.thaily },
+      { header: "SR", width: 7, get: (it) => it.sr, always: true },
+      { header: "Photo", width: PHOTO_COL_WIDTH, get: () => "", always: true },
+      { header: "Item Name", width: 34, get: (it) => it.name },
+      { header: "Design", width: 22, get: (it) => it.character },
+      { header: "Size", width: 12, get: (it) => it.size },
+      { header: "Colour", width: 12, get: (it) => it.colour },
+      { header: "Stock", width: 12, get: (it) => it.inventory, always: true },
+      { header: "UOM", width: 8, get: (it) => it.uom },
+      { header: "Qty (Pcs)", width: 12, get: (it) => (isMeter(it.uom) ? it.qty_pcs : null) },
+      { header: "INV Code", width: 14, get: (it) => INV_KEYS.map((k) => ex(it)[k]).find(filled) ?? "" },
     ];
+    const groups = new Set(items.map((it) => it.thaily));
+    const cols: Col[] = base.filter((c) =>
+      c.header === "Group" ? groups.size > 1 : c.always || items.some((it) => filled(c.get(it)))
+    );
+    // Department-specific fields (Godown, Brand, Remarks, Colour name…).
+    const extraKeys = [...new Set(items.flatMap((it) => Object.keys(ex(it))))]
+      .filter((k) => !INV_KEYS.includes(k) && !HIDDEN_EXTRA.has(k) && items.some((it) => filled(ex(it)[k])))
+      .sort((a, b) => (EXTRA_ORDER.indexOf(a) + 1 || 99) - (EXTRA_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+    for (const k of extraKeys) cols.push({ header: k, width: k === "Remarks" ? 36 : 14, get: (it) => ex(it)[k] });
+
+    ws.columns = cols.map((c) => ({ header: c.header, width: c.width }));
     const head = ws.getRow(1);
     head.font = { bold: true };
     head.alignment = { vertical: "middle" };
 
     for (const it of items) {
-      const extra = (it.extra ?? {}) as Record<string, string>;
-      const invCode = extra["INV"] || extra["inv"] || extra["Inv"] || extra["INV No"] || extra["INV Code"] || "";
-      ws.addRow({
-        thaily: it.thaily,
-        sr: it.sr,
-        img: "",
-        name: it.name ?? "",
-        character: it.character ?? "",
-        size: it.size ?? "",
-        colour: it.colour ?? "",
-        inv: it.inventory ?? "",
-        uom: it.uom ?? "",
-        pcs: isMeter(it.uom) ? it.qty_pcs ?? "" : "",
-        invcode: invCode,
-      });
+      const row = ws.addRow(cols.map((c) => {
+        const v = c.get(it);
+        return filled(v) ? v : "";
+      }));
+      row.alignment = { vertical: "middle", wrapText: true };
     }
+    if (items.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: items.length + 1, column: cols.length } };
 
-    // Embed photos into the Photo column (index 2, zero-based).
+    // Photos sit inside their own cell and are anchored to it on both corners
+    // ("move and size with cells"), so filtering or sorting hides/moves them
+    // with their row instead of stacking them on top of each other.
+    const photoCol = cols.findIndex((c) => c.header === "Photo");
     await mapLimit(items, 6, async (it, i) => {
       if (!it.photo_path) return;
       const url = thumbUrl(it.photo_path);
@@ -122,13 +139,17 @@ export async function GET(req: Request) {
         if (!res.ok) return;
         const buffer = Buffer.from(await res.arrayBuffer());
         const imgId = wb.addImage({ buffer: buffer as unknown as ExcelJS.Buffer, extension: "jpeg" });
-        const sheetRow = i + 2; // 1 header + i (0-based) + 1
-        ws.getRow(sheetRow).height = 100; // ~133px
+        const r = i + 1; // zero-based sheet row of this item (row 0 is the header)
+        ws.getRow(r + 1).height = PHOTO_ROW_HEIGHT;
+        // Offsets in EMU: ExcelJS's own column-width estimate is far too
+        // small, which shrinks the photo to a sliver.
+        const cellW = Math.trunc(PHOTO_COL_WIDTH * 7 + 5) * 9525, cellH = PHOTO_ROW_HEIGHT * 12700;
+        const padX = Math.round(cellW * 0.04), padY = Math.round(cellH * 0.03);
         ws.addImage(imgId, {
-          tl: { col: 2.05, row: sheetRow - 1 + 0.05 },
-          ext: { width: 108, height: 132 },
-          editAs: "oneCell",
-        });
+          tl: { nativeCol: photoCol, nativeColOff: padX, nativeRow: r, nativeRowOff: padY },
+          br: { nativeCol: photoCol, nativeColOff: cellW - padX, nativeRow: r, nativeRowOff: cellH - padY },
+          editAs: "twoCell",
+        } as unknown as ExcelJS.ImageRange);
       } catch {
         /* skip a photo that fails to fetch */
       }
