@@ -222,7 +222,7 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
   return { ok: true, imported: rows.length, department, groups, photos: photosCount };
 }
 
-export type AddState = { ok: boolean; error?: string };
+export type AddState = { ok: boolean; error?: string; sr?: number };
 
 export async function addItem(formData: FormData): Promise<AddState> {
   if (!(await isUnlocked())) return { ok: false, error: "Enter the passcode first." };
@@ -232,9 +232,8 @@ export async function addItem(formData: FormData): Promise<AddState> {
   const thaily = g("thaily") || "All";
   const srRaw = g("sr");
   if (!department) return { ok: false, error: "Choose a department." };
-  if (!srRaw) return { ok: false, error: "Serial number is required." };
-  const sr = Number(srRaw);
-  if (!Number.isInteger(sr) || sr < 0) return { ok: false, error: "Serial number must be a whole number." };
+  let sr = srRaw ? Number(srRaw) : NaN;
+  if (srRaw && (!Number.isInteger(sr) || sr < 0)) return { ok: false, error: "Serial number must be a whole number." };
 
   const invRaw = g("inventory");
   const extra: Record<string, string> = {};
@@ -249,7 +248,6 @@ export async function addItem(formData: FormData): Promise<AddState> {
   const record = {
     department,
     thaily,
-    sr,
     size,
     colour: g("colour") || null,
     character: g("character") || null,
@@ -263,14 +261,43 @@ export async function addItem(formData: FormData): Promise<AddState> {
   let supabase;
   try { supabase = writeClient(); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
 
-  const { error } = await supabase
-    .from("rm_item")
-    .upsert(record, { onConflict: "department,thaily,sr", ignoreDuplicates: false });
-  if (error) return { ok: false, error: error.message };
+  if (srRaw) {
+    // Never overwrite an existing item by reusing its serial number.
+    const { data: clash } = await supabase
+      .from("rm_item")
+      .select("name")
+      .eq("department", department)
+      .eq("thaily", thaily)
+      .eq("sr", sr)
+      .maybeSingle();
+    if (clash) {
+      return { ok: false, error: `SR ${sr} is already used${clash.name ? ` by “${clash.name}”` : ""}. Leave Serial no blank to get the next number.` };
+    }
+  }
 
-  revalidatePath("/");
-  revalidatePath("/manage");
-  return { ok: true };
+  // Blank serial number: take the next one after the highest in this group.
+  // Retry if someone else added an item at the same moment.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!srRaw) {
+      const { data: top, error: topErr } = await supabase
+        .from("rm_item")
+        .select("sr")
+        .eq("department", department)
+        .eq("thaily", thaily)
+        .order("sr", { ascending: false })
+        .limit(1);
+      if (topErr) return { ok: false, error: topErr.message };
+      sr = (top?.[0]?.sr ? Number(top[0].sr) : 0) + 1;
+    }
+    const { error } = await supabase.from("rm_item").insert({ ...record, sr });
+    if (!error) {
+      revalidatePath("/");
+      revalidatePath("/manage");
+      return { ok: true, sr };
+    }
+    if (error.code !== "23505" || srRaw) return { ok: false, error: error.message };
+  }
+  return { ok: false, error: "Couldn’t pick a serial number. Try again." };
 }
 
 /**

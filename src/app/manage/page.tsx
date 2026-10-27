@@ -14,8 +14,9 @@ export default async function ManagePage() {
   const DEFAULT_DEPTS = ["Digital Print", "Runner", "Labels"];
   let departments: string[] = DEFAULT_DEPTS;
   let groups: Record<string, string[]> = {};
+  let maxSr: Record<string, number> = {};
   if (configured && unlocked) {
-    groups = await fetchDepartmentGroups(readClient()).catch(() => ({}));
+    ({ groups, maxSr } = await fetchDepartmentGroups(readClient()).catch(() => ({ groups: {}, maxSr: {} })));
     const fromDb = Object.keys(groups);
     departments = [...new Set([...DEFAULT_DEPTS, ...fromDb])].sort((a, b) => a.localeCompare(b));
   }
@@ -44,7 +45,7 @@ export default async function ManagePage() {
         {!configured ? (
           <p className="empty-grid">Connect Supabase first (see the home page).</p>
         ) : (
-          <ManageClient unlocked={unlocked} gated={gated} departments={departments} groups={groups} />
+          <ManageClient unlocked={unlocked} gated={gated} departments={departments} groups={groups} maxSr={maxSr} />
         )}
       </main>
     </>

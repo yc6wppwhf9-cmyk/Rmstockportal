@@ -35,35 +35,46 @@ export async function fetchAllItems(
   return out;
 }
 
+/** Key for per-department, per-group lookups such as the highest SR. */
+export const groupKey = (department: string, thaily: string) => `${department}\u0000${thaily}`;
+
 /**
- * Every department with its groups (Thaily), paging past the per-request row
- * cap so departments that sort after the first 1000 rows aren't dropped.
+ * Every department with its groups (Thaily), and the highest SR in each group,
+ * paging past the per-request row cap so departments that sort after the
+ * first 1000 rows aren't dropped.
  */
-export async function fetchDepartmentGroups(sb: SupabaseClient): Promise<Record<string, string[]>> {
+export async function fetchDepartmentGroups(
+  sb: SupabaseClient
+): Promise<{ groups: Record<string, string[]>; maxSr: Record<string, number> }> {
   const PAGE = 1000;
   let from = 0;
   const seen = new Map<string, Set<string>>();
+  const maxSr: Record<string, number> = {};
   for (;;) {
     const { data, error } = await sb
       .from("rm_item")
-      .select("department, thaily")
+      .select("department, thaily, sr")
       .order("department", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw error;
-    const rows = (data ?? []) as { department: string | null; thaily: string | null }[];
+    const rows = (data ?? []) as { department: string | null; thaily: string | null; sr: number | null }[];
     for (const r of rows) {
       if (!r.department) continue;
       const set = seen.get(r.department) ?? new Set<string>();
       if (r.thaily) set.add(r.thaily);
       seen.set(r.department, set);
+      if (r.thaily && r.sr != null) {
+        const k = groupKey(r.department, r.thaily);
+        maxSr[k] = Math.max(maxSr[k] ?? 0, Number(r.sr));
+      }
     }
     if (rows.length < PAGE) break;
     from += PAGE;
   }
-  const out: Record<string, string[]> = {};
-  for (const [d, set] of seen) out[d] = [...set].sort(compareGroups);
-  return out;
+  const groups: Record<string, string[]> = {};
+  for (const [d, set] of seen) groups[d] = [...set].sort(compareGroups);
+  return { groups, maxSr };
 }
 
 /** Numeric groups first in number order ("1", "2", "10"), then names A–Z. */

@@ -8,6 +8,7 @@ import { CameraModal } from "@/components/camera";
 import { computePcs, isMeter, sizeProduct } from "@/lib/pcs";
 import { parseWorkbook } from "@/lib/parse-workbook";
 import { downscale } from "@/lib/downscale";
+import { groupKey } from "@/lib/fetch-items";
 import { extractExcelImagesClient, type ClientExtractedImage } from "@/lib/extract-images-client";
 
 const NEW = "__new__";
@@ -17,11 +18,13 @@ export function ManageClient({
   gated,
   departments,
   groups,
+  maxSr,
 }: {
   unlocked: boolean;
   gated: boolean;
   departments: string[];
   groups: Record<string, string[]>;
+  maxSr: Record<string, number>;
 }) {
   const [activeTab, setActiveTab] = useState<"import" | "update_stock" | "add" | "export">("import");
 
@@ -61,7 +64,7 @@ export function ManageClient({
 
       {activeTab === "import" && <ImportPanel departments={departments} groups={groups} />}
       {activeTab === "update_stock" && <UpdateStockPanel departments={departments} groups={groups} />}
-      {activeTab === "add" && <AddItemPanel departments={departments} groups={groups} />}
+      {activeTab === "add" && <AddItemPanel departments={departments} groups={groups} maxSr={maxSr} />}
       {activeTab === "export" && <ExportPanel departments={departments} />}
 
       {gated && (
@@ -627,7 +630,11 @@ function ExportPanel({ departments }: { departments: string[] }) {
 }
 
 /* ── Add one item ─────────────────────────────────── */
-function AddItemPanel({ departments, groups }: { departments: string[]; groups: Record<string, string[]> }) {
+function AddItemPanel({ departments, groups, maxSr }: {
+  departments: string[];
+  groups: Record<string, string[]>;
+  maxSr: Record<string, number>;
+}) {
   const router = useRouter();
   const firstGroup = (d: string) => groups[d]?.[0] ?? "All";
   const [dept, setDeptRaw] = useState<string>(departments[0] ?? "");
@@ -668,7 +675,7 @@ function AddItemPanel({ departments, groups }: { departments: string[]; groups: 
       if (!res.ok) { setMsg({ ok: false, text: res.error ?? "Couldn’t add the item." }); setPending(false); return; }
 
       if (photo) {
-        const sr = String(fd.get("sr") ?? "").trim();
+        const sr = String(res.sr ?? fd.get("sr") ?? "").trim();
         const thaily = String(fd.get("thaily") ?? "").trim() || "All";
         const pf = new FormData();
         pf.append("department", dept);
@@ -677,10 +684,10 @@ function AddItemPanel({ departments, groups }: { departments: string[]; groups: 
         pf.append("photo", new File([photo.blob], "photo.jpg", { type: "image/jpeg" }));
         const up = await uploadPhoto(pf);
         setMsg(up.ok
-          ? { ok: true, text: "Item and photo added." }
-          : { ok: true, text: `Item added, but the photo didn’t upload: ${up.error}` });
+          ? { ok: true, text: `Item and photo added as SR ${res.sr}.` }
+          : { ok: true, text: `Item added as SR ${res.sr}, but the photo didn’t upload: ${up.error}` });
       } else {
-        setMsg({ ok: true, text: "Item added." });
+        setMsg({ ok: true, text: `Item added as SR ${res.sr}.` });
       }
       form.reset();
       setSize(""); setUom(""); setInv("");
@@ -707,8 +714,9 @@ function AddItemPanel({ departments, groups }: { departments: string[]; groups: 
             <GroupField key={dept} groups={groups[dept] ?? []} value={group} onChange={setGroup} id="add-group" />
           )}
           <input type="hidden" name="thaily" value={group || "All"} />
-          <div className="fld"><label>Serial no *</label>
-            <input name="sr" type="number" min={0} placeholder="e.g. 12" disabled={!on} /></div>
+          <div className="fld"><label>Serial no (auto)</label>
+            <input name="sr" type="number" min={0} disabled={!on}
+              placeholder={on ? `Next: ${(maxSr[groupKey(dept, group || "All")] ?? 0) + 1} (leave blank)` : "Auto"} /></div>
 
           <div className="fld full"><label>Item name</label>
             <input name="name" placeholder="e.g. SL 8 SATIN RVS" disabled={!on} /></div>
