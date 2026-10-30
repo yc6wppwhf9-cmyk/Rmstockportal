@@ -6,10 +6,10 @@ import { unlock, importWorkbook, addItem, saveImportedRows, itemsWithoutPhoto, t
 import { uploadPhoto } from "@/app/actions";
 import { CameraModal } from "@/components/camera";
 import { computePcs, isMeter, sizeProduct } from "@/lib/pcs";
-import { parseWorkbook } from "@/lib/parse-workbook";
+import { parseWorkbook, type ParsedRow } from "@/lib/parse-workbook";
 import { downscale } from "@/lib/downscale";
 import { groupKey } from "@/lib/fetch-items";
-import { extractExcelImagesClient, type ClientExtractedImage } from "@/lib/extract-images-client";
+import { extractExcelImagesClient, extractImagesByRow, type ClientExtractedImage } from "@/lib/extract-images-client";
 
 const NEW = "__new__";
 
@@ -224,6 +224,33 @@ async function photosFromWorkbook(
 }
 
 /**
+ * Photos for an Upload Excel append, matched to the saved rows by the Excel
+ * row they sit in (so files without an SR column work too), with the SR
+ * offsets the save applied.
+ */
+async function appendedPhotos(
+  buf: ArrayBuffer,
+  dept: string,
+  source: Map<ParsedRow, { sheet: string; row: number }>,
+  srOffsets?: Record<string, number>
+): Promise<ClientExtractedImage[]> {
+  const byRow = new Map<string, ParsedRow>();
+  for (const [r, at] of source) byRow.set(`${at.sheet}\u0000${at.row}`, r);
+  const seen = new Set<string>();
+  const out: ClientExtractedImage[] = [];
+  for (const img of await extractImagesByRow(buf)) {
+    const r = byRow.get(`${img.sheet}\u0000${img.row}`);
+    if (!r) continue;
+    const sr = r.sr + (srOffsets?.[r.thaily] ?? 0);
+    const k = `${r.thaily}\u0000${sr}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ department: dept, thaily: r.thaily, sr, blob: img.blob, extension: img.extension });
+  }
+  return out;
+}
+
+/**
  * Upload photos a few at a time, retrying each failure twice. Returns how many
  * were saved and "Thaily · SR" labels for any that still failed.
  */
@@ -306,11 +333,13 @@ function ImportPanel({ departments, groups }: { departments: string[]; groups: R
       const arrayBuffer = await file.arrayBuffer();
 
       setProgressMsg("Parsing spreadsheet data...");
-      const rows = applyGroup(parseWorkbook(arrayBuffer, dept), group);
+      // SR is optional here: new items are numbered after the existing ones anyway.
+      const source = new Map<ParsedRow, { sheet: string; row: number }>();
+      const rows = parseWorkbook(arrayBuffer, dept, { autoSr: true, group, source });
       if (!rows || rows.length === 0) {
         setPending(false);
         setProgressMsg(null);
-        setState({ ok: false, error: "No rows found. The sheet needs an 'SR No' column." });
+        setState({ ok: false, error: "No rows found. The sheet needs a header row with an Item Name, INV or Stock column." });
         return;
       }
 
@@ -328,7 +357,7 @@ function ImportPanel({ departments, groups }: { departments: string[]; groups: R
       if (withPhotos) {
         setProgressMsg("Checking for embedded photos in Excel...");
         try {
-          const imgs = await photosFromWorkbook(arrayBuffer, dept, group, saveRes.srOffsets);
+          const imgs = await appendedPhotos(arrayBuffer, dept, source, saveRes.srOffsets);
           if (imgs.length > 0) {
             setProgressMsg(`Found ${imgs.length} photo(s). Uploading 0 / ${imgs.length}… ${UPLOAD_HINT}`);
             const res = await uploadPhotos(imgs, (d, t) =>
@@ -370,7 +399,7 @@ function ImportPanel({ departments, groups }: { departments: string[]; groups: R
     <form ref={formRef} onSubmit={onSubmit} className="panel">
       <h2>Upload Excel (with photos)</h2>
       <p className="sub">
-        Upload an Excel workbook to add new items. Serial numbers automatically continue after existing items so nothing is overwritten.
+        Upload an Excel workbook to add new items. An SR column is optional: serial numbers automatically continue after existing items so nothing is overwritten.
       </p>
 
       <div className="form-grid">

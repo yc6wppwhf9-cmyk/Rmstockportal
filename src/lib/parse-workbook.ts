@@ -42,11 +42,11 @@ const MAP: Record<string, string[]> = {
   colourCode: ["colour code", "color code"],
   colour: ["colour", "color"],
   character: ["character(design)", "character", "design"],
-  name: ["item name", "name", "article name"],
+  name: ["item name", "item_name", "name", "article name"],
   updatedInventory: ["updated qty", "updated stock", "new qty", "new stock", "revised qty", "revised stock", "update qty", "update stock"],
-  inventory: ["stock (pcs)", "stock", "inventory", "qty", "quantity", "stock qty", "soh", "stock on hand"],
+  inventory: ["stock (pcs)", "stock", "inventory", "qty", "quantity", "stock qty", "soh", "stock on hand", "phy stock", "physical stock", "phy qty"],
   uom: ["uom", "unit"],
-  inv: ["inv", "inv no", "inv no.", "inv code", "lot", "invoice", "invoice no", "inv_no", "inv_code", "inv."],
+  inv: ["inv", "inv no", "inv no.", "inv code", "lot", "invoice", "invoice no", "inv_no", "inv_code", "inv.", "barcode"],
 };
 
 // Columns we consume into typed fields (so they don't also land in `extra`).
@@ -82,17 +82,35 @@ function titleCase(h: string): string {
   return h.replace(/\b\w/g, (m) => m.toUpperCase());
 }
 
-export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[] {
+// Extra columns saved under the name the portal already uses.
+const EXTRA_ALIASES: Record<string, string> = { location: "Godown", godown: "Godown" };
+const extraKey = (h: string) => EXTRA_ALIASES[h] ?? titleCase(h);
+
+export type ParseOptions = {
+  /** Number rows without an SR (or sheets with no SR column) after the file's highest SR. Only safe when appending. */
+  autoSr?: boolean;
+  /** Put every row in this group instead of the one from the sheet or Thaily column. */
+  group?: string;
+  /** Filled with each row's sheet name and 1-based Excel row, e.g. to match embedded photos. */
+  source?: Map<ParsedRow, { sheet: string; row: number }>;
+};
+
+export function parseWorkbook(buf: ArrayBuffer, department: string, opts: ParseOptions = {}): ParsedRow[] {
   const wb = XLSX.read(buf, { type: "array" });
   const out: ParsedRow[] = [];
+  // Rows still waiting for an SR (autoSr only), numbered once every explicit SR is known.
+  const pending: ParsedRow[] = [];
 
   for (const sheetName of wb.SheetNames) {
     const ws = wb.Sheets[sheetName];
     fillMerges(ws);
-    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, blankrows: false });
-    if (!aoa.length) continue;
+    // Keep blank rows so a row's index maps back to its Excel row number.
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, blankrows: true });
+    const firstRow = ws["!ref"] ? XLSX.utils.decode_range(ws["!ref"]).s.r : 0;
+    const headerAt = aoa.findIndex((r) => (r as unknown[]).some((v) => clean(v) !== null));
+    if (headerAt < 0) continue;
 
-    const header = (aoa[0] as unknown[]).map(norm);
+    const header = (aoa[headerAt] as unknown[]).map(norm);
     const idx: Record<string, number> = {};
     header.forEach((h, i) => { if (!(h in idx)) idx[h] = i; });
     const col = (names: string[]): number | undefined => {
@@ -101,7 +119,8 @@ export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[]
     };
 
     const iSr = col(MAP.sr);
-    if (iSr === undefined) continue; // not a data sheet
+    const hasData = [MAP.name, MAP.inv, MAP.inventory, MAP.updatedInventory].some((n) => col(n) !== undefined);
+    if (iSr === undefined && !(opts.autoSr && hasData)) continue; // not a data sheet
 
     // Group: an explicit Thaily/Group column, else the sheet's trailing number,
     // else "All".
@@ -113,13 +132,13 @@ export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[]
     const iColour = col(MAP.colour);
     const iInv = col(MAP.inv);
 
-    for (const rowRaw of aoa.slice(1)) {
-      const row = rowRaw as unknown[];
-      const sr = num(row[iSr]);
-      if (sr === null) continue;
+    for (let ri = headerAt + 1; ri < aoa.length; ri++) {
+      const row = (aoa[ri] ?? []) as unknown[];
+      const sr = iSr !== undefined ? num(row[iSr]) : null;
+      if (sr === null && !opts.autoSr) continue;
 
       const rawGroup = iGroup !== undefined ? clean(row[iGroup]) : null;
-      const group = rawGroup !== null ? normGroup(rawGroup) : sheetGroup;
+      const group = opts.group || (rawGroup !== null ? normGroup(rawGroup) : sheetGroup);
 
       // colour: prefer the code column; if both code and full colour exist, the
       // full name goes to extra.
@@ -143,7 +162,7 @@ export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[]
       header.forEach((h, i) => {
         if (!h || CONSUMED.has(h) || MAP.inv.includes(h)) return;
         const v = clean(row[i]);
-        if (v !== null && !(titleCase(h) in extra)) extra[titleCase(h)] = v;
+        if (v !== null && !(extraKey(h) in extra)) extra[extraKey(h)] = v;
       });
 
       const iSize = col(MAP.size);
@@ -161,10 +180,10 @@ export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[]
       const inventory = updatedVal !== null ? updatedVal : (iInvq !== undefined ? num(row[iInvq]) : null);
       const uom = (iUom !== undefined ? clean(row[iUom]) : null) ?? (inferredUom ? titleCase(inferredUom) : null);
 
-      out.push({
+      const parsed: ParsedRow = {
         department,
         thaily: group,
-        sr,
+        sr: sr ?? 0,
         size,
         colour,
         character: iChar !== undefined ? clean(row[iChar]) : null,
@@ -173,7 +192,24 @@ export function parseWorkbook(buf: ArrayBuffer, department: string): ParsedRow[]
         uom,
         qty_pcs: computePcs(uom, inventory, size),
         extra,
-      });
+      };
+      if (sr === null) {
+        // No SR: keep the row only if it describes an item (skips blank and spacer rows).
+        if (!parsed.name && !parsed.character && !parsed.size && inventory === null && !extra["INV"]) continue;
+        pending.push(parsed);
+      } else {
+        out.push(parsed);
+      }
+      opts.source?.set(parsed, { sheet: sheetName, row: firstRow + ri + 1 });
+    }
+  }
+
+  if (pending.length) {
+    const next: Record<string, number> = {};
+    for (const r of out) next[r.thaily] = Math.max(next[r.thaily] ?? 0, r.sr);
+    for (const r of pending) {
+      r.sr = (next[r.thaily] = (next[r.thaily] ?? 0) + 1);
+      out.push(r);
     }
   }
 

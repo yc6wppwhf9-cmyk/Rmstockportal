@@ -120,3 +120,32 @@ export async function extractExcelImagesClient(
 
   return Array.from(imagesMap.values());
 }
+
+export type RowImage = { sheet: string; row: number; blob: Blob; extension: string };
+
+/**
+ * Every embedded image with the sheet and 1-based Excel row it sits in, for
+ * matching photos to rows that have no SR in the file.
+ */
+export async function extractImagesByRow(buf: ArrayBuffer): Promise<RowImage[]> {
+  const wb = new ExcelJS.Workbook();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await wb.xlsx.load(buf as any);
+  const out: RowImage[] = [];
+  for (const ws of wb.worksheets) {
+    for (const img of ws.getImages()) {
+      const tlRow = typeof img.range.tl.row === "number" ? img.range.tl.row : (img.range.tl.nativeRow ?? 0);
+      const brRow = (img.range.br && typeof img.range.br.row === "number")
+        ? img.range.br.row
+        : (img.range.br?.nativeRow ?? tlRow);
+      const row = Math.floor((tlRow + brRow) / 2) + 1;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const imgData = wb.getImage(Number(img.imageId) || (img.imageId as any));
+      if (!imgData || !imgData.buffer) continue;
+      const extension = (imgData.extension || "jpeg").toLowerCase();
+      const type = extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : "image/jpeg";
+      out.push({ sheet: ws.name, row, blob: new Blob([imgData.buffer], { type }), extension });
+    }
+  }
+  return out;
+}

@@ -340,10 +340,9 @@ main{width:100%;max-width:100%;margin:0 auto;padding:16px 24px 80px;box-sizing:b
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
-/* Items with 0 inventory: blurred photo, faded card, stock stays editable */
-.card.out .shot img,.card.out .shot .empty-state{filter:blur(4px) grayscale(.6);opacity:.55}
+/* Items with 0 inventory: clear photo with a badge, faded text, stock stays editable */
 .card.out .body .size-inv,.card.out .body .pcs-note,.card.out .body .name,.card.out .body .chips{opacity:.55}
-.oos-badge{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;
+.oos-badge{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:2;pointer-events:none;
   background:rgba(185,28,28,.92);color:#fff;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   padding:4px 10px;border-radius:999px;white-space:nowrap}
 .tab.tab-oos{color:#b91c1c}
