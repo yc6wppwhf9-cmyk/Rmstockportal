@@ -136,6 +136,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
   const [invMax, setInvMax] = useState("");
   const [extraFilters, setExtraFilters] = useState<Record<string, Set<string>>>({});
   const [filterOpen, setFilterOpen] = useState(false);
+  const [sortBy, setSortBy] = useState<"sr" | "stock-asc" | "stock-desc">("sr");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<Target | null>(null);
   const [editingInv, setEditingInv] = useState(false);
@@ -338,7 +339,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
     const q = query.trim().toLowerCase();
     const mn = invMin ? Number(invMin) : null;
     const mx = invMax ? Number(invMax) : null;
-    return items.filter((i) => {
+    const list = items.filter((i) => {
       if (i.department !== activeDept) return false;
       if (tabOf(i) !== activeTab) return false;
       if (statusFilter === "done" && !i.photoUrl) return false;
@@ -372,7 +373,14 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
       }
       return true;
     });
-  }, [items, activeDept, activeTab, statusFilter, query, colours, invMin, invMax, extraFilters]);
+    if (sortBy === "sr") return list;
+    // Items with no stock figure go last either way.
+    const dir = sortBy === "stock-asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (a.inventory == null || b.inventory == null) return (a.inventory == null ? 1 : 0) - (b.inventory == null ? 1 : 0);
+      return (a.inventory - b.inventory) * dir || a.sr - b.sr;
+    });
+  }, [items, activeDept, activeTab, statusFilter, query, colours, invMin, invMax, extraFilters, sortBy]);
   const totalInTab = perThaily[activeTab]?.total ?? 0;
 
   /* Capture */
@@ -702,6 +710,12 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
             </button>
           ))}
         </div>
+        <select className="sort-select" value={sortBy} aria-label="Sort items"
+          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}>
+          <option value="sr">Sort: SR no</option>
+          <option value="stock-asc">Stock: low → high</option>
+          <option value="stock-desc">Stock: high → low</option>
+        </select>
         <button className="filters-btn" onClick={() => setFilterOpen(true)} aria-label="Open filters">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
           Filters{activeFilters > 0 && <span className="fbadge">{activeFilters}</span>}
