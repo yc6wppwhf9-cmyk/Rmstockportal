@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { readClient, isConfigured } from "@/lib/supabase";
 import { fetchAllItems } from "@/lib/fetch-items";
 import { isMeter } from "@/lib/pcs";
+import { godownSplit, splitLabel } from "@/lib/godown";
 import type { RmItem } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -111,6 +112,12 @@ export async function GET(req: Request) {
       .filter((k) => !INV_KEYS.includes(k) && !HIDDEN_EXTRA.has(k) && items.some((it) => filled(ex(it)[k])))
       .sort((a, b) => (EXTRA_ORDER.indexOf(a) + 1 || 99) - (EXTRA_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
     for (const k of extraKeys) cols.push({ header: k, width: k === "Remarks" ? 36 : 14, get: (it) => ex(it)[k] });
+    // Items held in more than one godown: their split, next to Godown.
+    if (items.some((it) => godownSplit(it).length)) {
+      const at = cols.findIndex((c) => c.header === "Godown");
+      cols.splice(at < 0 ? cols.length : at + 1, 0,
+        { header: "Godown Stock", width: 24, get: (it) => splitLabel(godownSplit(it)) });
+    }
 
     ws.columns = cols.map((c) => ({ header: c.header, width: c.width }));
     const head = ws.getRow(1);

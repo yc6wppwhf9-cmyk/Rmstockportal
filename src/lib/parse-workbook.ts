@@ -13,6 +13,8 @@ export type ParsedRow = {
   uom: string | null;
   qty_pcs: number | null;
   extra: Record<string, string>;
+  /** Set when one item's stock is split across godowns (see combineGodowns). */
+  godown_stock?: Record<string, number> | null;
 };
 
 const norm = (h: unknown) => String(h ?? "").trim().toLowerCase();

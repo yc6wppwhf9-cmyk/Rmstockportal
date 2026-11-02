@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RmItem } from "@/lib/types";
 
 export const ITEM_SELECT =
-  "id, department, thaily, sr, size, colour, character, name, inventory, uom, qty_pcs, photo_path, photo_updated_at, extra";
+  "id, department, thaily, sr, size, colour, character, name, inventory, uom, qty_pcs, photo_path, photo_updated_at, extra, godown_stock";
 
 /**
  * Fetch every rm_item row, paging past Supabase's per-request row cap (1000 by

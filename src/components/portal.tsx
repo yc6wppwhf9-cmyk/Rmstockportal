@@ -5,6 +5,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { RmItem, RmItemView } from "@/lib/types";
 import { uploadPhoto, removePhoto, updateInv, updateStock, deleteItem } from "@/app/actions";
 import { fetchAllItems } from "@/lib/fetch-items";
+import { godownsOf, godownSplit, splitLabel } from "@/lib/godown";
 import { CameraModal } from "./camera";
 
 const keyOf = (d: string, t: string, s: number) => `${d}::${t}::${s}`;
@@ -249,7 +250,9 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
       if (i.department !== activeDept || !i.extra || typeof i.extra !== "object") continue;
       for (const [k, v] of Object.entries(i.extra)) {
         if (v == null || v === "" || k === "INV") continue;
-        (m[k] ??= new Set()).add(String(v));
+        // An item in several godowns ("B7, CFC") counts under each one.
+        if (k === "Godown") godownsOf(i.extra).forEach((g) => (m[k] ??= new Set()).add(g));
+        else (m[k] ??= new Set()).add(String(v));
       }
     }
     const out: Record<string, string[]> = {};
@@ -352,6 +355,10 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
       if (mx != null && (i.inventory == null || i.inventory > mx)) return false;
       for (const [k, set] of Object.entries(extraFilters)) {
         if (set.size === 0) continue;
+        if (k === "Godown") {
+          if (!godownsOf(i.extra).some((g) => set.has(g))) return false;
+          continue;
+        }
         const v = (i.extra ?? {})[k];
         if (v == null || !set.has(String(v))) return false;
       }
@@ -866,6 +873,9 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
                     </div>
                     {/^\s*m/i.test(i.uom ?? "") && i.qty_pcs != null && (
                       <div className="pcs-note">≈ {i.qty_pcs.toLocaleString()} Pcs</div>
+                    )}
+                    {godownSplit(i).length > 0 && (
+                      <div className="godown-split">{splitLabel(godownSplit(i))}</div>
                     )}
                     {i.name && <div className="name">{i.name}</div>}
                     <div className="chips">

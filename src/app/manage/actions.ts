@@ -7,6 +7,7 @@ import { MANAGE_COOKIE, managePasscode, manageConfigured, isUnlocked } from "@/l
 import { parseWorkbook } from "@/lib/parse-workbook";
 import { extractAndUploadExcelImages } from "@/lib/extract-images";
 import { computePcs } from "@/lib/pcs";
+import { godownsOf } from "@/lib/godown";
 
 // Postgres rejects an upsert where two rows share the conflict key
 // ("ON CONFLICT DO UPDATE command cannot affect row a second time"), so
@@ -19,6 +20,36 @@ function dedupeByKey<T extends { department: string; thaily: string; sr: number 
     byKey.set(k, r);
   }
   return [...byKey.values()];
+}
+
+// A stock sheet can list one item once per godown (same SR, B7 and CFC rows).
+// Those become one item whose stock is the total, split by godown.
+function combineGodowns(rows: ReturnType<typeof parseWorkbook>): ReturnType<typeof parseWorkbook> {
+  const byKey = new Map<string, ReturnType<typeof parseWorkbook>>();
+  for (const r of rows) {
+    const k = `${r.department}\u0000${r.thaily}\u0000${r.sr}`;
+    byKey.set(k, [...(byKey.get(k) ?? []), r]);
+  }
+  const out: ReturnType<typeof parseWorkbook> = [];
+  for (const group of byKey.values()) {
+    const godowns = new Set(group.map((r) => godownsOf(r.extra)[0]).filter(Boolean));
+    if (godowns.size < 2) { out.push(...group); continue; }
+    const split: Record<string, number> = {};
+    for (const r of group) {
+      const g = godownsOf(r.extra)[0];
+      if (g) split[g] = (split[g] ?? 0) + (r.inventory ?? 0);
+    }
+    const base = group[group.length - 1];
+    const inventory = Object.values(split).reduce((a, b) => a + b, 0);
+    out.push({
+      ...base,
+      inventory,
+      qty_pcs: computePcs(base.uom, inventory, base.size),
+      extra: { ...base.extra, Godown: Object.keys(split).sort().join(", ") },
+      godown_stock: split,
+    });
+  }
+  return out;
 }
 
 type ExistingItem = {
@@ -88,7 +119,7 @@ export async function saveImportedRows(
     }
   }
 
-  let unique = dedupeByKey(rows);
+  let unique = dedupeByKey(mode === "update" ? combineGodowns(rows) : rows);
 
   // Update Stock is quantity-only: for items that already exist, keep their
   // saved size, name, colour, etc. and change just the stock (and INV code).
@@ -108,7 +139,7 @@ export async function saveImportedRows(
     }
     unique = unique.map((r) => {
       const e = existing.get(`${r.thaily}\u0000${r.sr}`);
-      if (!e) return r; // new item: insert as uploaded
+      if (!e) return { ...r, godown_stock: r.godown_stock ?? null }; // new item: insert as uploaded
       const size = e.size ?? r.size;
       const uom = e.uom ?? r.uom;
       const inventory = r.inventory ?? e.inventory;
@@ -116,6 +147,8 @@ export async function saveImportedRows(
       // are missing, so re-uploading a sheet can restore a wiped Remark.
       const extra = { ...r.extra, ...(e.extra ?? {}) };
       if (r.extra["INV"]) extra["INV"] = r.extra["INV"];
+      // Godown moves with the stock, so the file's value wins.
+      if (r.extra["Godown"]) extra["Godown"] = r.extra["Godown"];
       return {
         ...r,
         size,
@@ -126,6 +159,8 @@ export async function saveImportedRows(
         uom,
         qty_pcs: computePcs(uom, inventory, size),
         extra,
+        // Clear an old split unless this file splits the item again.
+        godown_stock: r.godown_stock ?? null,
       };
     });
   }

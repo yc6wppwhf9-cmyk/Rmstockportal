@@ -265,9 +265,10 @@ export async function updateStock(formData: FormData): Promise<UpdateStockResult
 
   const qty_pcs = computePcs(row?.uom, inventory, row?.size);
 
+  // A typed total replaces any per-godown split, which would no longer add up.
   const { error: updErr } = await supabase
     .from("rm_item")
-    .update({ inventory, qty_pcs })
+    .update({ inventory, qty_pcs, godown_stock: null })
     .eq("department", department)
     .eq("thaily", thaily)
     .eq("sr", Number(sr));
