@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { writeClient } from "@/lib/supabase";
-import { auditHeaders } from "@/lib/audit";
+import { auditHeaders, nameRequired } from "@/lib/audit";
 import { uploadImage, destroyImage } from "@/lib/cloudinary";
 import { computePcs } from "@/lib/pcs";
 
@@ -34,6 +34,9 @@ export async function uploadPhoto(formData: FormData): Promise<UploadResult> {
   if (file.size > MAX_BYTES) {
     return { ok: false, error: "Image is larger than the 6 MB limit." };
   }
+
+  const noName = await nameRequired();
+  if (noName) return { ok: false, error: noName };
 
   let supabase;
   try {
@@ -94,6 +97,9 @@ export async function removePhoto(formData: FormData): Promise<RemoveResult> {
   const sr = String(formData.get("sr") ?? "").trim();
   if (!department || !thaily || !sr) return { ok: false, error: "Missing item." };
 
+  const noName = await nameRequired();
+  if (noName) return { ok: false, error: noName };
+
   let supabase;
   try {
     supabase = writeClient(await auditHeaders());
@@ -135,6 +141,9 @@ export async function updateInv(formData: FormData): Promise<UpdateInvResult> {
   const inv = String(formData.get("inv") ?? "").trim();
 
   if (!department || !thaily || !sr) return { ok: false, error: "Missing item details." };
+
+  const noName = await nameRequired();
+  if (noName) return { ok: false, error: noName };
 
   let supabase;
   try {
@@ -185,6 +194,9 @@ export async function deleteItem(formData: FormData): Promise<DeleteItemResult> 
   const sr = String(formData.get("sr") ?? "").trim();
 
   if (!department || !thaily || !sr) return { ok: false, error: "Missing item details." };
+
+  const noName = await nameRequired();
+  if (noName) return { ok: false, error: noName };
 
   let supabase;
   try {
@@ -240,6 +252,9 @@ export async function updateStock(formData: FormData): Promise<UpdateStockResult
   const invRaw = String(formData.get("inventory") ?? "").trim();
 
   if (!department || !thaily || !sr) return { ok: false, error: "Missing item details." };
+
+  const noName = await nameRequired();
+  if (noName) return { ok: false, error: noName };
 
   let supabase;
   try {

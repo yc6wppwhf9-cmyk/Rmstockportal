@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { writeClient } from "@/lib/supabase";
-import { auditHeaders } from "@/lib/audit";
+import { auditHeaders, nameRequired } from "@/lib/audit";
 import { MANAGE_COOKIE, managePasscode, manageConfigured, isUnlocked } from "@/lib/manage";
 import { parseWorkbook } from "@/lib/parse-workbook";
 import { extractAndUploadExcelImages } from "@/lib/extract-images";
@@ -90,6 +90,9 @@ export async function saveImportedRows(
   if (!(await isUnlocked())) return { ok: false, error: "Enter the passcode first." };
   if (!department) return { ok: false, error: "Enter a department name." };
   if (!rows || rows.length === 0) return { ok: false, error: "No rows to import." };
+
+  const noName = await nameRequired();
+  if (noName) return { ok: false, error: noName };
 
   let supabase;
   try { supabase = writeClient(await auditHeaders()); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
@@ -205,6 +208,9 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
     return { ok: false, error: "No rows found. The sheet needs an 'SR No' column." };
   }
 
+  const noName = await nameRequired();
+  if (noName) return { ok: false, error: noName };
+
   let supabase;
   try { supabase = writeClient(await auditHeaders()); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
 
@@ -293,6 +299,9 @@ export async function addItem(formData: FormData): Promise<AddState> {
     qty_pcs: computePcs(uom, inventory, size),
     extra,
   };
+
+  const noName = await nameRequired();
+  if (noName) return { ok: false, error: noName };
 
   let supabase;
   try { supabase = writeClient(await auditHeaders()); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }

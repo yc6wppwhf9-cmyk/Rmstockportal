@@ -25,18 +25,30 @@ export function describeDevice(ua: string): string {
   return `${os} / ${browser}`;
 }
 
+/** The name saved by the "Your name" box, or "" if none. */
+async function userName(): Promise<string> {
+  try {
+    return ascii(decodeURIComponent((await cookies()).get(USER_COOKIE)?.value ?? ""));
+  } catch {
+    return "";
+  }
+}
+
+/** Error message when no name is set (every change must say who made it), else null. */
+export async function nameRequired(): Promise<string | null> {
+  return (await userName()) ? null : "Enter your name first: tap “Your name” at the top of the page, then try again.";
+}
+
 /**
  * Who is making this request: the user's name, device and IP, as headers for
  * the write client. Database triggers copy them into rm_stock_history.
  */
 export async function auditHeaders(): Promise<Record<string, string>> {
   try {
-    const [c, h] = await Promise.all([cookies(), headers()]);
-    let name = "";
-    try { name = decodeURIComponent(c.get(USER_COOKIE)?.value ?? ""); } catch { /* bad cookie */ }
+    const [name, h] = await Promise.all([userName(), headers()]);
     const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "";
     const out: Record<string, string> = { "x-device": ascii(describeDevice(h.get("user-agent") ?? "")) };
-    if (ascii(name)) out["x-changed-by"] = ascii(name);
+    if (name) out["x-changed-by"] = name;
     if (ascii(ip, 64)) out["x-client-ip"] = ascii(ip, 64);
     return out;
   } catch {
