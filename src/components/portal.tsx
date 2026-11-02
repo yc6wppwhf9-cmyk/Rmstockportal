@@ -6,6 +6,7 @@ import type { RmItem, RmItemView } from "@/lib/types";
 import { uploadPhoto, removePhoto, updateInv, updateStock, deleteItem } from "@/app/actions";
 import { fetchAllItems } from "@/lib/fetch-items";
 import { godownsOf, godownSplit, splitLabel } from "@/lib/godown";
+import { WhoAmI } from "@/components/who";
 import { CameraModal } from "./camera";
 
 const keyOf = (d: string, t: string, s: number) => `${d}::${t}::${s}`;
@@ -641,6 +642,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
             </div>
           </div>
           <div className="head-right">
+            <WhoAmI />
             <div className="progress-chip" title={`Photographed in ${activeDept}`}>
               <svg className="ring" viewBox="0 0 36 36" aria-hidden="true">
                 <circle cx="18" cy="18" r="15.5" fill="none" stroke="var(--line-strong)" strokeWidth="3" />

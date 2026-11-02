@@ -348,3 +348,21 @@ main{width:100%;max-width:100%;margin:0 auto;padding:16px 24px 80px;box-sizing:b
   padding:4px 10px;border-radius:999px;white-space:nowrap}
 .tab.tab-oos{color:#b91c1c}
 .tab.tab-oos[aria-selected="true"]{background:#b91c1c;border-color:#b91c1c;color:#fff}
+
+/* "Your name" chip and prompt (who.tsx) */
+.who-chip{display:inline-flex;align-items:center;gap:6px;appearance:none;cursor:pointer;border:1px solid var(--line);
+  background:var(--surface);color:var(--ink);font-family:var(--font-body);font-size:12.5px;font-weight:600;
+  padding:7px 11px;border-radius:999px;max-width:150px}
+.who-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who-chip svg{width:14px;height:14px;flex:none;color:var(--muted)}
+.who-chip:hover{border-color:var(--line-strong)}
+.who-backdrop{position:fixed;inset:0;z-index:90;background:rgba(15,13,11,.55);display:grid;place-items:center;padding:16px}
+.who-box{background:var(--surface);color:var(--ink);border-radius:14px;padding:20px;width:100%;max-width:360px;
+  box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.who-box h2{margin:0 0 6px;font-size:17px}
+.who-box p{margin:0 0 14px;font-size:13px;color:var(--muted)}
+.who-box input{width:100%;box-sizing:border-box;font-family:var(--font-body);font-size:15px;color:var(--ink);
+  background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none}
+.who-box input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.who-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+@media (max-width:640px){.who-chip span{display:none}.who-chip{padding:8px}}

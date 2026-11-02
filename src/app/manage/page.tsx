@@ -3,6 +3,7 @@ import { isConfigured, readClient } from "@/lib/supabase";
 import { fetchDepartmentGroups } from "@/lib/fetch-items";
 import { manageConfigured, isUnlocked } from "@/lib/manage";
 import { ManageClient } from "./manage-client";
+import { WhoAmI } from "@/components/who";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,7 @@ export default async function ManagePage() {
               </div>
             </Link>
           <div className="head-right">
+            <WhoAmI />
             <Link href="/design" className="btn">Design from photo</Link>
             <Link href="/" className="btn">View stock</Link>
           </div>

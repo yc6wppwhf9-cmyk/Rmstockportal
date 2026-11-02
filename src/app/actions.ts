@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { writeClient } from "@/lib/supabase";
+import { auditHeaders } from "@/lib/audit";
 import { uploadImage, destroyImage } from "@/lib/cloudinary";
 import { computePcs } from "@/lib/pcs";
 
@@ -36,7 +37,7 @@ export async function uploadPhoto(formData: FormData): Promise<UploadResult> {
 
   let supabase;
   try {
-    supabase = writeClient();
+    supabase = writeClient(await auditHeaders());
   } catch {
     return { ok: false, error: "Server isn't configured for writes yet." };
   }
@@ -95,7 +96,7 @@ export async function removePhoto(formData: FormData): Promise<RemoveResult> {
 
   let supabase;
   try {
-    supabase = writeClient();
+    supabase = writeClient(await auditHeaders());
   } catch {
     return { ok: false, error: "Not configured." };
   }
@@ -137,7 +138,7 @@ export async function updateInv(formData: FormData): Promise<UpdateInvResult> {
 
   let supabase;
   try {
-    supabase = writeClient();
+    supabase = writeClient(await auditHeaders());
   } catch {
     return { ok: false, error: "Server isn't configured for writes." };
   }
@@ -187,7 +188,7 @@ export async function deleteItem(formData: FormData): Promise<DeleteItemResult> 
 
   let supabase;
   try {
-    supabase = writeClient();
+    supabase = writeClient(await auditHeaders());
   } catch {
     return { ok: false, error: "Server isn't configured for writes." };
   }
@@ -242,7 +243,7 @@ export async function updateStock(formData: FormData): Promise<UpdateStockResult
 
   let supabase;
   try {
-    supabase = writeClient();
+    supabase = writeClient(await auditHeaders());
   } catch {
     return { ok: false, error: "Server isn't configured for writes." };
   }

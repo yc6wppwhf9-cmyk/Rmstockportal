@@ -22,12 +22,14 @@ export function readClient(): SupabaseClient {
  * the key bypasses RLS and must never reach the browser. Throws if unset so a
  * misconfiguration fails loudly.
  */
-export function writeClient(): SupabaseClient {
+export function writeClient(headers?: Record<string, string>): SupabaseClient {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key) {
     throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set.");
   }
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
     auth: { persistSession: false },
+    // e.g. who/device/IP from auditHeaders(), recorded by the history triggers.
+    global: headers ? { headers } : undefined,
   });
 }

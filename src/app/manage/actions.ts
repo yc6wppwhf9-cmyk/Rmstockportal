@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { writeClient } from "@/lib/supabase";
+import { auditHeaders } from "@/lib/audit";
 import { MANAGE_COOKIE, managePasscode, manageConfigured, isUnlocked } from "@/lib/manage";
 import { parseWorkbook } from "@/lib/parse-workbook";
 import { extractAndUploadExcelImages } from "@/lib/extract-images";
@@ -91,7 +92,7 @@ export async function saveImportedRows(
   if (!rows || rows.length === 0) return { ok: false, error: "No rows to import." };
 
   let supabase;
-  try { supabase = writeClient(); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
+  try { supabase = writeClient(await auditHeaders()); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
 
   const srOffsets: Record<string, number> = {};
 
@@ -205,7 +206,7 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
   }
 
   let supabase;
-  try { supabase = writeClient(); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
+  try { supabase = writeClient(await auditHeaders()); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
 
   const mode = String(formData.get("mode") ?? "append"); // "append" or "update"
   const srOffsets: Record<string, number> = {};
@@ -294,7 +295,7 @@ export async function addItem(formData: FormData): Promise<AddState> {
   };
 
   let supabase;
-  try { supabase = writeClient(); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
+  try { supabase = writeClient(await auditHeaders()); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
 
   if (srRaw) {
     // Never overwrite an existing item by reusing its serial number.
@@ -348,7 +349,7 @@ export async function itemsWithoutPhoto(
   if (!department || groups.length === 0) return { ok: true, keys: [] };
 
   let supabase;
-  try { supabase = writeClient(); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
+  try { supabase = writeClient(await auditHeaders()); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
 
   const keys: string[] = [];
   for (let from = 0; ; from += 1000) {
