@@ -1070,7 +1070,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
                   )}
                 </div>
                 {lbItem.extra && Object.entries(lbItem.extra).map(([k, v]) =>
-                  v && !/^(inv|invoice|lot)\b/i.test(k) ? (
+                  v && !/^(inv|invoice|lot)\b/i.test(k) && k !== "Qty (Pcs)" ? (
                     <div className="full" key={k}>
                       <span className="dk">{k}</span>
                       <span className="dv">{v}</span>
