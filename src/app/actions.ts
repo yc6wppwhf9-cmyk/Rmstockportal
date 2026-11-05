@@ -294,3 +294,42 @@ export async function updateStock(formData: FormData): Promise<UpdateStockResult
   revalidatePath("/");
   return { ok: true, inventory, qty_pcs };
 }
+
+export type InitialStockResult =
+  | { ok: true; initial: number | null; since: string | null; added: boolean }
+  | { ok: false; error: string };
+
+/**
+ * An item's initial stock: what the latest stock-count update set it to,
+ * i.e. the last change that wasn't a hand edit on the portal: Update Stock
+ * uploads ("Name (Excel update)"), admin updates (no name, or "Claude (…)"),
+ * or the item being added.
+ * Staff deductions since then are the gap to the current stock. With no
+ * such update it falls back to the stock when tracking began; with no
+ * history at all the caller shows the current stock. rm_stock_history isn't
+ * readable with the public key, so this runs on the server; read-only.
+ */
+export async function initialStock(itemId: number): Promise<InitialStockResult> {
+  if (!Number.isInteger(itemId) || itemId <= 0) return { ok: false, error: "Bad item." };
+  let supabase;
+  try {
+    supabase = writeClient();
+  } catch {
+    return { ok: false, error: "Server isn't configured." };
+  }
+  const { data, error } = await supabase
+    .from("rm_stock_history")
+    .select("changed_at, action, old_inventory, new_inventory, changed_by")
+    .eq("item_id", itemId)
+    .in("action", ["stock", "out of stock", "added"])
+    .order("changed_at", { ascending: true })
+    .limit(1000);
+  if (error) return { ok: false, error: error.message };
+  const rows = data ?? [];
+  if (rows.length === 0) return { ok: true, initial: null, since: null, added: false };
+  const isUpdate = (r: (typeof rows)[number]) =>
+    r.action === "added" || !r.changed_by || r.changed_by.startsWith("Claude") || r.changed_by.endsWith("(Excel update)");
+  const last = [...rows].reverse().find(isUpdate);
+  if (last) return { ok: true, initial: last.new_inventory, since: last.changed_at, added: last.action === "added" };
+  return { ok: true, initial: rows[0].old_inventory, since: rows[0].changed_at, added: false };
+}

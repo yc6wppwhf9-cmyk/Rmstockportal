@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { RmItem, RmItemView } from "@/lib/types";
-import { uploadPhoto, removePhoto, updateInv, updateStock, deleteItem } from "@/app/actions";
+import { uploadPhoto, removePhoto, updateInv, updateStock, deleteItem, initialStock } from "@/app/actions";
 import { fetchAllItems } from "@/lib/fetch-items";
 import { godownsOf, godownSplit, splitLabel } from "@/lib/godown";
 import { WhoAmI } from "@/components/who";
@@ -603,6 +603,17 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
   const lbItem = lightbox
     ? items.find((i) => i.department === lightbox.department && i.thaily === lightbox.thaily && i.sr === lightbox.sr)
     : null;
+  // Initial stock of the open item (before any recorded change).
+  const [init, setInit] = useState<{ id: number; initial: number | null; since: string | null; added: boolean } | null>(null);
+  const lbId = lbItem?.id;
+  useEffect(() => {
+    if (lbId == null) return;
+    let live = true;
+    initialStock(lbId).then((r) => { if (live && r.ok) setInit({ id: lbId, ...r }); }).catch(() => {});
+    return () => { live = false; };
+  }, [lbId]);
+  const lbInit = init && init.id === lbId ? init : null;
+
   const lbIndex = lightbox
     ? shown.findIndex((i) => i.department === lightbox.department && i.thaily === lightbox.thaily && i.sr === lightbox.sr)
     : -1;
@@ -1014,6 +1025,20 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
                     </div>
                   )}
                 </div>
+                {lbInit && (
+                  <div>
+                    <span className="dk">Initial stock</span>
+                    <span className="dv">
+                      {Number(lbInit.since ? lbInit.initial ?? 0 : lbItem.inventory ?? 0).toLocaleString("en-IN")} {lbItem.uom || ""}
+                    </span>
+                    {lbInit.since && (
+                      <span className="lb-hist-note">
+                        {lbInit.added ? "when added, " : "from stock update, "}
+                        {new Date(lbInit.since).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {/^\s*m/i.test(lbItem.uom ?? "") && lbItem.qty_pcs != null && (
                   <div><span className="dk">Pieces (calc)</span><span className="dv">{lbItem.qty_pcs.toLocaleString()} Pcs</span></div>
                 )}
@@ -1158,3 +1183,4 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
     </>
   );
 }
+

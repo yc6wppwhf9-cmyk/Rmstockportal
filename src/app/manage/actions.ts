@@ -95,7 +95,7 @@ export async function saveImportedRows(
   if (noName) return { ok: false, error: noName };
 
   let supabase;
-  try { supabase = writeClient(await auditHeaders()); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
+  try { supabase = writeClient(await auditHeaders({ via: "Excel update" })); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
 
   const srOffsets: Record<string, number> = {};
 
@@ -212,7 +212,7 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
   if (noName) return { ok: false, error: noName };
 
   let supabase;
-  try { supabase = writeClient(await auditHeaders()); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
+  try { supabase = writeClient(await auditHeaders({ via: "Excel update" })); } catch { return { ok: false, error: "Server isn’t configured for writes." }; }
 
   const mode = String(formData.get("mode") ?? "append"); // "append" or "update"
   const srOffsets: Record<string, number> = {};

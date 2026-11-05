@@ -43,12 +43,13 @@ export async function nameRequired(): Promise<string | null> {
  * Who is making this request: the user's name, device and IP, as headers for
  * the write client. Database triggers copy them into rm_stock_history.
  */
-export async function auditHeaders(): Promise<Record<string, string>> {
+export async function auditHeaders(opts: { via?: string } = {}): Promise<Record<string, string>> {
   try {
     const [name, h] = await Promise.all([userName(), headers()]);
     const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "";
     const out: Record<string, string> = { "x-device": ascii(describeDevice(h.get("user-agent") ?? "")) };
-    if (name) out["x-changed-by"] = name;
+    // e.g. "Aniket (Excel update)", so stock-count uploads can be told apart from hand edits.
+    if (name) out["x-changed-by"] = opts.via ? `${name} (${opts.via})` : name;
     if (ascii(ip, 64)) out["x-client-ip"] = ascii(ip, 64);
     return out;
   } catch {
