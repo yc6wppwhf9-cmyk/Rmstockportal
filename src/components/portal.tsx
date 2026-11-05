@@ -998,7 +998,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
                     </div>
                   ) : (
                     <div className="inv-display-row">
-                      <span className="dv">{lbItem.inventory ?? "—"} {lbItem.uom || ""}</span>
+                      <span className="dv">{lbItem.inventory != null ? Number(lbItem.inventory).toLocaleString("en-IN") : "—"} {lbItem.uom || ""}</span>
                       <button
                         type="button"
                         className="btn-edit-inv"
