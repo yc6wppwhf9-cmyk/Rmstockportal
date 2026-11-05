@@ -7,6 +7,7 @@ import { uploadPhoto, removePhoto, updateInv, updateStock, deleteItem, initialSt
 import { fetchAllItems } from "@/lib/fetch-items";
 import { godownsOf, godownSplit, splitLabel } from "@/lib/godown";
 import { WhoAmI } from "@/components/who";
+import { ITEM_TABLE } from "@/lib/tables";
 import { CameraModal } from "./camera";
 
 const keyOf = (d: string, t: string, s: number) => `${d}::${t}::${s}`;
@@ -182,7 +183,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
 
     const channel = sb
       .channel("rm_item-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "rm_item" }, () => refetch())
+      .on("postgres_changes", { event: "*", schema: "public", table: ITEM_TABLE }, () => refetch())
       .subscribe();
 
     const onVisible = () => { if (document.visibilityState === "visible") refetch(); };

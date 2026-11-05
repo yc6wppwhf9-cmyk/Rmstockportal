@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { uploadImage, uploadConfigured } from "./cloudinary";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GROUP_HEADERS, normGroup } from "./parse-workbook";
+import { ITEM_TABLE } from "@/lib/tables";
 
 function safe(seg: string): string {
   return seg.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -149,7 +150,7 @@ export async function extractAndUploadExcelImages(
           const uploaded = await uploadImage(file, folder, publicId);
 
           await supabase
-            .from("rm_item")
+            .from(ITEM_TABLE)
             .update({ photo_path: uploaded.publicId, photo_updated_at: new Date().toISOString() })
             .eq("department", item.department)
             .eq("thaily", item.thaily)

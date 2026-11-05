@@ -5,6 +5,7 @@ import { writeClient } from "@/lib/supabase";
 import { auditHeaders, nameRequired } from "@/lib/audit";
 import { uploadImage, destroyImage } from "@/lib/cloudinary";
 import { computePcs } from "@/lib/pcs";
+import { ITEM_TABLE, HISTORY_TABLE } from "@/lib/tables";
 
 export type UploadResult =
   | { ok: true; photoUrl: string }
@@ -60,7 +61,7 @@ export async function uploadPhoto(formData: FormData): Promise<UploadResult> {
 
   // Point the row at the new image; remember the previous one to clean up.
   const { data: prev } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .select("photo_path")
     .eq("department", department)
     .eq("thaily", thaily)
@@ -68,7 +69,7 @@ export async function uploadPhoto(formData: FormData): Promise<UploadResult> {
     .single();
 
   const { error: updErr } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .update({ photo_path: uploaded.publicId, photo_updated_at: new Date().toISOString() })
     .eq("department", department)
     .eq("thaily", thaily)
@@ -108,7 +109,7 @@ export async function removePhoto(formData: FormData): Promise<RemoveResult> {
   }
 
   const { data: row } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .select("photo_path")
     .eq("department", department)
     .eq("thaily", thaily)
@@ -118,7 +119,7 @@ export async function removePhoto(formData: FormData): Promise<RemoveResult> {
   const path = row?.photo_path as string | null | undefined;
 
   const { error } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .update({ photo_path: null, photo_updated_at: null })
     .eq("department", department)
     .eq("thaily", thaily)
@@ -154,7 +155,7 @@ export async function updateInv(formData: FormData): Promise<UpdateInvResult> {
 
   // Get current extra object
   const { data: row, error: fetchErr } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .select("extra")
     .eq("department", department)
     .eq("thaily", thaily)
@@ -173,7 +174,7 @@ export async function updateInv(formData: FormData): Promise<UpdateInvResult> {
   }
 
   const { error: updErr } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .update({ extra })
     .eq("department", department)
     .eq("thaily", thaily)
@@ -207,7 +208,7 @@ export async function deleteItem(formData: FormData): Promise<DeleteItemResult> 
 
   // Check if item has a photo to clean up
   const { data: row } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .select("photo_path")
     .eq("department", department)
     .eq("thaily", thaily)
@@ -217,7 +218,7 @@ export async function deleteItem(formData: FormData): Promise<DeleteItemResult> 
   const path = row?.photo_path as string | null | undefined;
 
   const { error } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .delete()
     .eq("department", department)
     .eq("thaily", thaily)
@@ -265,7 +266,7 @@ export async function updateStock(formData: FormData): Promise<UpdateStockResult
 
   // Get current row to know uom & size for pcs calculation
   const { data: row, error: fetchErr } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .select("uom, size")
     .eq("department", department)
     .eq("thaily", thaily)
@@ -283,7 +284,7 @@ export async function updateStock(formData: FormData): Promise<UpdateStockResult
 
   // A typed total replaces any per-godown split, which would no longer add up.
   const { error: updErr } = await supabase
-    .from("rm_item")
+    .from(ITEM_TABLE)
     .update({ inventory, qty_pcs, godown_stock: null })
     .eq("department", department)
     .eq("thaily", thaily)
@@ -318,7 +319,7 @@ export async function initialStock(itemId: number): Promise<InitialStockResult> 
     return { ok: false, error: "Server isn't configured." };
   }
   const { data, error } = await supabase
-    .from("rm_stock_history")
+    .from(HISTORY_TABLE)
     .select("changed_at, action, old_inventory, new_inventory, changed_by")
     .eq("item_id", itemId)
     .in("action", ["stock", "out of stock", "added"])

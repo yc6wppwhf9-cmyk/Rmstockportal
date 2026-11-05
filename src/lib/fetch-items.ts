@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RmItem } from "@/lib/types";
+import { ITEM_TABLE } from "@/lib/tables";
 
 export const ITEM_SELECT =
   "id, department, thaily, sr, size, colour, character, name, inventory, uom, qty_pcs, photo_path, photo_updated_at, extra, godown_stock";
@@ -18,7 +19,7 @@ export async function fetchAllItems(
   const out: RmItem[] = [];
   for (;;) {
     let q = sb
-      .from("rm_item")
+      .from(ITEM_TABLE)
       .select(ITEM_SELECT)
       .order("department", { ascending: true })
       .order("thaily", { ascending: true })
@@ -52,7 +53,7 @@ export async function fetchDepartmentGroups(
   const maxSr: Record<string, number> = {};
   for (;;) {
     const { data, error } = await sb
-      .from("rm_item")
+      .from(ITEM_TABLE)
       .select("department, thaily, sr")
       .order("department", { ascending: true })
       .order("id", { ascending: true })

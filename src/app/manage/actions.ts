@@ -9,6 +9,7 @@ import { parseWorkbook } from "@/lib/parse-workbook";
 import { extractAndUploadExcelImages } from "@/lib/extract-images";
 import { computePcs } from "@/lib/pcs";
 import { godownsOf } from "@/lib/godown";
+import { ITEM_TABLE } from "@/lib/tables";
 
 // Postgres rejects an upsert where two rows share the conflict key
 // ("ON CONFLICT DO UPDATE command cannot affect row a second time"), so
@@ -103,7 +104,7 @@ export async function saveImportedRows(
     const distinctGroups = [...new Set(rows.map((r) => r.thaily))];
     for (const g of distinctGroups) {
       const { data: maxRow } = await supabase
-        .from("rm_item")
+        .from(ITEM_TABLE)
         .select("sr")
         .eq("department", department)
         .eq("thaily", g)
@@ -132,7 +133,7 @@ export async function saveImportedRows(
     const existing = new Map<string, ExistingItem>();
     for (let from = 0; ; from += 1000) {
       const { data, error } = await supabase
-        .from("rm_item")
+        .from(ITEM_TABLE)
         .select("thaily, sr, size, colour, character, name, inventory, uom, extra")
         .eq("department", department)
         .in("thaily", groups)
@@ -172,7 +173,7 @@ export async function saveImportedRows(
   // Upsert in batches of 200
   for (let i = 0; i < unique.length; i += 200) {
     const { error } = await supabase
-      .from("rm_item")
+      .from(ITEM_TABLE)
       .upsert(unique.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
     if (error) return { ok: false, error: error.message };
   }
@@ -221,7 +222,7 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
     const distinctGroups = [...new Set(rows.map((r) => r.thaily))];
     for (const g of distinctGroups) {
       const { data: maxRow } = await supabase
-        .from("rm_item")
+        .from(ITEM_TABLE)
         .select("sr")
         .eq("department", department)
         .eq("thaily", g)
@@ -245,7 +246,7 @@ export async function importWorkbook(_prev: ImportState, formData: FormData): Pr
   const unique = dedupeByKey(rows);
   for (let i = 0; i < unique.length; i += 200) {
     const { error } = await supabase
-      .from("rm_item")
+      .from(ITEM_TABLE)
       .upsert(unique.slice(i, i + 200), { onConflict: "department,thaily,sr", ignoreDuplicates: false });
     if (error) return { ok: false, error: error.message };
   }
@@ -309,7 +310,7 @@ export async function addItem(formData: FormData): Promise<AddState> {
   if (srRaw) {
     // Never overwrite an existing item by reusing its serial number.
     const { data: clash } = await supabase
-      .from("rm_item")
+      .from(ITEM_TABLE)
       .select("name")
       .eq("department", department)
       .eq("thaily", thaily)
@@ -325,7 +326,7 @@ export async function addItem(formData: FormData): Promise<AddState> {
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!srRaw) {
       const { data: top, error: topErr } = await supabase
-        .from("rm_item")
+        .from(ITEM_TABLE)
         .select("sr")
         .eq("department", department)
         .eq("thaily", thaily)
@@ -334,7 +335,7 @@ export async function addItem(formData: FormData): Promise<AddState> {
       if (topErr) return { ok: false, error: topErr.message };
       sr = (top?.[0]?.sr ? Number(top[0].sr) : 0) + 1;
     }
-    const { error } = await supabase.from("rm_item").insert({ ...record, sr });
+    const { error } = await supabase.from(ITEM_TABLE).insert({ ...record, sr });
     if (!error) {
       revalidatePath("/");
       revalidatePath("/manage");
@@ -363,7 +364,7 @@ export async function itemsWithoutPhoto(
   const keys: string[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
-      .from("rm_item")
+      .from(ITEM_TABLE)
       .select("thaily, sr")
       .eq("department", department)
       .in("thaily", groups)

@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { IS_DUMMY } from "@/lib/tables";
 
 export const metadata: Metadata = {
-  title: "High Spirit · RM Stock Portal",
+  title: IS_DUMMY ? "DUMMY · RM Stock Portal (rough work)" : "High Spirit · RM Stock Portal",
   description:
     "Browse raw-material stock by Thaily and capture a photo for every serial number.",
   icons: {
@@ -43,7 +44,15 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body>{children}</body>
+      <body>
+        {IS_DUMMY && (
+          <div className="dummy-banner" role="note">
+            DUMMY PORTAL · rough work only. Nothing here changes the real stock portal.
+          </div>
+        )}
+        {IS_DUMMY && <div className="dummy-tag" aria-hidden="true">DUMMY</div>}
+        {children}
+      </body>
     </html>
   );
 }
