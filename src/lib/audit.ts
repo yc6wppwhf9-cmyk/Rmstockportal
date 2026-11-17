@@ -26,7 +26,7 @@ export function describeDevice(ua: string): string {
 }
 
 /** The name saved by the "Your name" box, or "" if none. */
-async function userName(): Promise<string> {
+export async function userName(): Promise<string> {
   try {
     return ascii(decodeURIComponent((await cookies()).get(USER_COOKIE)?.value ?? ""));
   } catch {
