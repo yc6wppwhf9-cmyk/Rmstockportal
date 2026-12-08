@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { IS_DUMMY } from "@/lib/tables";
 
 /**
  * Cloudinary helpers. Signed, server-side uploads: the API key and secret stay
@@ -74,8 +75,13 @@ export async function uploadImage(
   return { publicId: json.public_id as string, url: json.secure_url as string };
 }
 
-/** Delete one image by public_id (signed). Best-effort. */
+/**
+ * Delete one image by public_id (signed). Best-effort.
+ * Never on the dummy portal: its items were copied from the live portal and
+ * point at the same Cloudinary images, so deleting there would break live photos.
+ */
 export async function destroyImage(publicId: string): Promise<void> {
+  if (IS_DUMMY) return;
   const cloud = cloudName();
   const apiKey = process.env.CLOUDINARY_API_KEY;
   const apiSecret = process.env.CLOUDINARY_API_SECRET;
