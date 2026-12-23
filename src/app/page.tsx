@@ -3,6 +3,7 @@ import { photoUrl } from "@/lib/cloudinary";
 import { fetchAllItems } from "@/lib/fetch-items";
 import type { RmItemView } from "@/lib/types";
 import { Portal } from "@/components/portal";
+import { isAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export default async function Home() {
   }
 
   const items: RmItemView[] = rows.map((it) => ({ ...it, photoUrl: photoUrl(it.photo_path) }));
-  return <Portal items={items} />;
+  return <Portal items={items} isAdmin={await isAdmin()} />;
 }
 
 function SetupNotice({ error }: { error?: string }) {

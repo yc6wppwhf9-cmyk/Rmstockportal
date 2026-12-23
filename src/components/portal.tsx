@@ -109,7 +109,7 @@ function downscale(file: Blob, maxDim = 1100, quality = 0.75): Promise<Blob> {
 
 type Target = { department: string; thaily: string; sr: number };
 
-export function Portal({ items: initial }: { items: RmItemView[] }) {
+export function Portal({ items: initial, isAdmin = false }: { items: RmItemView[]; isAdmin?: boolean }) {
   const [items, setItems] = useState<RmItemView[]>(initial ?? []);
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
@@ -665,13 +665,9 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
               </svg>
               <div className="txt"><span>Photographed </span><b>{dStat.done} / {dStat.total}</b></div>
             </div>
-            <a className="portal-switch fg" href="/fg" title="Finished-goods photos by season and family">FG Library</a>
             <a className="theme-btn" href={`/export?department=${encodeURIComponent(activeDept)}`}
               aria-label="Export this department to Excel" title="Export to Excel (with photos)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
-            </a>
-            <a className="theme-btn" href="/design" aria-label="Design a bag from a photo" title="Design from photo (AI)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3 1.9 5.8L20 10l-5 3.6L16.8 20 12 16.4 7.2 20 9 13.6 4 10l6.1-1.2Z" /></svg>
             </a>
             <a className="theme-btn" href="/manage" aria-label="Add or import items" title="Add / import items">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
@@ -958,6 +954,7 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
       <div className="foot">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2 3 7v6c0 5 3.5 8 9 9 5.5-1 9-4 9-9V7l-9-5Z" /></svg>
         <span>Photos are stored in the cloud and shared with everyone.</span>
+        <a href="/admin" className="foot-admin">Admin</a>
       </div>
 
       {lightbox && lbItem && (
@@ -1112,10 +1109,10 @@ export function Portal({ items: initial }: { items: RmItemView[] }) {
               </button>
               <button className="btn" onClick={() => setLightbox(null)}>Close</button>
               {lbItem.photoUrl && <button className="btn" onClick={doRemove}>Remove photo</button>}
-              <button className="btn danger" onClick={doDeleteItem} title="Delete product completely">
+              {isAdmin && <button className="btn danger" onClick={doDeleteItem} title="Delete product completely (admin)">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6m3 0V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
                 Delete product
-              </button>
+              </button>}
             </div>
           </div>
         </div>

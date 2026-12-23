@@ -38,7 +38,6 @@ export default async function ManagePage() {
             </Link>
           <div className="head-right">
             <WhoAmI />
-            <Link href="/design" className="btn">Design from photo</Link>
             <Link href="/" className="btn">View stock</Link>
           </div>
         </div>

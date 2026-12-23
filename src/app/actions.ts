@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { writeClient } from "@/lib/supabase";
 import { auditHeaders, nameRequired } from "@/lib/audit";
+import { isAdmin } from "@/lib/admin";
 import { uploadImage, destroyImage } from "@/lib/cloudinary";
 import { computePcs } from "@/lib/pcs";
 import { ITEM_TABLE, HISTORY_TABLE } from "@/lib/tables";
@@ -195,6 +196,7 @@ export async function deleteItem(formData: FormData): Promise<DeleteItemResult> 
   const sr = String(formData.get("sr") ?? "").trim();
 
   if (!department || !thaily || !sr) return { ok: false, error: "Missing item details." };
+  if (!(await isAdmin())) return { ok: false, error: "Only the admin can delete products." };
 
   const noName = await nameRequired();
   if (noName) return { ok: false, error: noName };
@@ -206,17 +208,8 @@ export async function deleteItem(formData: FormData): Promise<DeleteItemResult> 
     return { ok: false, error: "Server isn't configured for writes." };
   }
 
-  // Check if item has a photo to clean up
-  const { data: row } = await supabase
-    .from(ITEM_TABLE)
-    .select("photo_path")
-    .eq("department", department)
-    .eq("thaily", thaily)
-    .eq("sr", Number(sr))
-    .single();
-
-  const path = row?.photo_path as string | null | undefined;
-
+  // The photo is kept: the history saves a copy of the item, and the admin
+  // page can restore it, photo included.
   const { error } = await supabase
     .from(ITEM_TABLE)
     .delete()
@@ -225,14 +218,6 @@ export async function deleteItem(formData: FormData): Promise<DeleteItemResult> 
     .eq("sr", Number(sr));
 
   if (error) return { ok: false, error: error.message };
-
-  if (path) {
-    try {
-      await destroyImage(path);
-    } catch {
-      /* continue even if image destroy fails */
-    }
-  }
 
   revalidatePath("/");
   return { ok: true };

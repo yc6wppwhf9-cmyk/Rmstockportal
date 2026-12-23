@@ -1,28 +1,26 @@
-# High Spirit · RM Stock Portal + FG Library
+# High Spirit · RM Stock Portal
 
-## FG Library (`/fg`)
+Raw-material stock by department, with photos, Excel upload/download and a
+history of every change (who, device, IP).
 
-Photos of every finished-goods article, browsed by **season → family**.
+## Admin page (`/admin`)
 
-- **/fg**: the gallery. Pick a season, then a family, then search by INV, model,
-  colour or category. Tap an article to view it full size, take or upload its
-  photo, or **Edit details** (season, family, INV, model, colour, …).
-  A colour with no photo of its own shows its model's photo, labelled
-  "Model photo". The counts only include articles with their own photo.
-- **/fg/manage**: passcode-protected (same `MANAGE_PASSCODE` as `/manage`):
-  - **Upload Excel**: one sheet per family, with `INV` and `ITEM NAME` columns
-    and the photo on each row. Model, category, customer and colour come from
-    the item name (`Priority Cupcake 034 School bag DM LPNK`). Re-uploading
-    matches on INV and updates instead of duplicating.
-  - **Seasons & families**: set a season for a whole family, rename a season
-    or a family.
-  - **Add article**: add a single article, with an optional photo.
+One admin login for the audit log. Staff keep using the portal directly with
+the name they enter once per device.
 
-### One-time setup
+- **Change log**: every stock change, out of stock, item added or deleted and
+  photo change, filterable by date, person, department and type, with a
+  per-person summary and an **Excel download**.
+- **Restore**: a deleted item can be put back from its row in the log.
+- **Delete product** is admin-only: staff can set stock to 0 but can't remove
+  an item.
 
-1. Run `supabase/migrations/0011_fg_item.sql` in the Supabase SQL editor of the
-   portal's project. It creates the `fg_item` table and is safe to re-run. It
-   doesn't touch `rm_item`.
-2. Deploy. No new environment variables are needed: it uses the same Supabase,
-   Cloudinary and `MANAGE_PASSCODE` settings as the RM portal. Photos go to the
-   Cloudinary folder `fg-library/<family>/`.
+### Setup
+
+1. Run `supabase/migrations/0012_delete_snapshot.sql` (keeps a copy of each
+   deleted item so it can be restored). Safe to re-run.
+2. In Vercel, add `ADMIN_PASSCODE` (the admin password) and redeploy. Without
+   it nobody can log in as admin or delete products.
+
+The FG Library tables from `0011_fg_item.sql` are no longer used by the app but
+are kept in the database.
